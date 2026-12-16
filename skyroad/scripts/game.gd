@@ -7,6 +7,9 @@ const JoystickScript = preload("res://scripts/joystick.gd")
 const Story = preload("res://scripts/story.gd")
 const SFX = preload("res://scripts/sfx.gd")
 const OverlayScript = preload("res://scripts/overlay.gd")
+const Themes = preload("res://scripts/theme.gd")
+const Vis = preload("res://scripts/visuals.gd")
+const HudScript = preload("res://scripts/hud.gd")
 const SAVE_PATH := "user://skyroad_save.json"
 const SHIBA_BACK_TEXTURE = preload("res://assets/shiba_astronaut_ufo_back.png")
 const SHIBA_CELEBRATE_TEXTURE = preload("res://assets/shiba_astronaut_celebrate.png")
@@ -50,6 +53,30 @@ var was_grounded := true
 var attract_z := 0.0
 
 var course_root: Node3D
+var sky_mat: ShaderMaterial
+var env: Environment
+var road_mat: ShaderMaterial
+var lamps: Array = []      # [z, MeshInstance3D]
+var lamp_next := 0
+var lamp_on_mat: Material
+var hazards: Array[Node3D] = []
+var checkpoints: Array = []  # [row, lane]
+var checkpoint_i := -1
+var hover_glow: MeshInstance3D
+var ship_shadow: MeshInstance3D
+var thruster: CPUParticles3D
+var shake := 0.0
+var countdown := 0.0
+var combo := 0
+var combo_t := 0.0
+var popups: Array = []     # [text, t, color]
+var warn_t := 0.0
+var crash_t := 0.0
+var fx_root: Node3D
+var near_misses := 0
+var last_row := -1
+var hud_draw: Control
+var touch_ui := false
 var ship: Node3D
 var character_sprite: Sprite3D
 var camera: Camera3D
@@ -89,35 +116,53 @@ func _configure_mobile_view() -> void:
 func _create_world() -> void:
 	course_root = Node3D.new()
 	add_child(course_root)
+	fx_root = Node3D.new()
+	add_child(fx_root)
 	camera = Camera3D.new()
 	camera.fov = 72.0
+	camera.far = 900.0
 	camera.current = true
 	add_child(camera)
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-55, -25, 0)
-	sun.light_energy = 1.5
+	sun.rotation_degrees = Vector3(-50, -30, 0)
+	sun.light_energy = 1.1
 	add_child(sun)
-	var ambient := WorldEnvironment.new()
-	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
-	env.background_color = Color("070e28")
+	var we := WorldEnvironment.new()
+	env = Environment.new()
+	env.background_mode = Environment.BG_SKY
+	var sky := Sky.new()
+	sky_mat = Vis.shader_mat(Vis.SKY_SHADER)
+	sky.sky_material = sky_mat
+	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("596ca2")
-	env.ambient_light_energy = 0.6
-	ambient.environment = env
-	add_child(ambient)
-	var rng := RandomNumberGenerator.new()
-	rng.seed = 20261027
-	for i in range(100):
-		var star := MeshInstance3D.new()
-		var mesh := SphereMesh.new()
-		mesh.radius = rng.randf_range(0.035, 0.11)
-		mesh.height = mesh.radius * 2.0
-		star.mesh = mesh
-		star.material_override = _material(Color("a7dfff"), true)
-		star.position = Vector3(rng.randf_range(-100, 100), rng.randf_range(-25, 60), rng.randf_range(-170, 40))
-		add_child(star)
-		stars.append(star)
+	env.ambient_light_color = Color("6a78b8")
+	env.ambient_light_energy = 0.7
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.tonemap_exposure = 1.05
+	env.glow_enabled = true
+	env.glow_intensity = 0.9
+	env.glow_strength = 1.0
+	env.glow_bloom = 0.05
+	env.glow_hdr_threshold = 0.9
+	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
+	env.fog_enabled = true
+	env.fog_density = 0.0045
+	env.fog_sky_affect = 0.0
+	we.environment = env
+	add_child(we)
+	lamp_on_mat = Vis.emissive(Color("ffe08a"), 4.0)
+
+func _apply_theme() -> void:
+	var th: Dictionary = Themes.get_theme(level)
+	sky_mat.set_shader_parameter("neb_a", th.neb_a)
+	sky_mat.set_shader_parameter("neb_b", th.neb_b)
+	sky_mat.set_shader_parameter("space", th.space)
+	sky_mat.set_shader_parameter("planet_col", th.planet)
+	sky_mat.set_shader_parameter("planet_dir", th.planet_pos)
+	sky_mat.set_shader_parameter("planet_size", th.planet_size)
+	sky_mat.set_shader_parameter("ring", 1.0 if th.ring else 0.0)
+	env.fog_light_color = th.fog
+	env.ambient_light_color = Color(th.neb_a).lerp(Color("8090c0"), 0.5)
 
 func _material(color: Color, glow := false) -> StandardMaterial3D:
 	var mat := StandardMaterial3D.new()
@@ -151,7 +196,7 @@ func _road_batch(transforms: Array[Transform3D], color: Color) -> void:
 		batch.set_instance_transform(index, transforms[index])
 	var node := MultiMeshInstance3D.new()
 	node.multimesh = batch
-	node.material_override = _material(color)
+	node.material_override = road_mat
 	course_root.add_child(node)
 
 func _create_ship() -> void:
@@ -162,14 +207,67 @@ func _create_ship() -> void:
 	character_sprite.pixel_size = 0.003
 	character_sprite.position.y = 1.65
 	character_sprite.shaded = false
+	character_sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
 	ship.add_child(character_sprite)
 	ship.position = Vector3(player_x, player_y, player_z)
+	# 엔진 불꽃
+	thruster = CPUParticles3D.new()
+	thruster.amount = 48
+	thruster.lifetime = 0.45
+	thruster.direction = Vector3(0, 0, 1)
+	thruster.spread = 12.0
+	thruster.initial_velocity_min = 4.0
+	thruster.initial_velocity_max = 7.0
+	thruster.gravity = Vector3.ZERO
+	thruster.scale_amount_min = 0.6
+	thruster.scale_amount_max = 1.2
+	thruster.emission_shape = CPUParticles3D.EMISSION_SHAPE_SPHERE
+	thruster.emission_sphere_radius = 0.25
+	var q := QuadMesh.new()
+	q.size = Vector2(0.55, 0.55)
+	q.material = Vis.shader_mat(Vis.GLOW_BB_SHADER, {"col": Color("7fdcff"), "strength": 1.6})
+	thruster.mesh = q
+	var ramp := Gradient.new()
+	ramp.set_color(0, Color(1, 1, 1, 1))
+	ramp.set_color(1, Color(0.4, 0.3, 1.0, 0))
+	thruster.color_ramp = ramp
+	thruster.local_coords = false
+	thruster.position = Vector3(0, 0.85, 0.9)
+	ship.add_child(thruster)
+	# 바닥의 호버 빛과 그림자
+	hover_glow = MeshInstance3D.new()
+	var gq := QuadMesh.new()
+	gq.size = Vector2(4.2, 4.2)
+	hover_glow.mesh = gq
+	hover_glow.rotation_degrees.x = -90
+	hover_glow.material_override = Vis.shader_mat(Vis.GLOW_SHADER, {"col": Color("5fd0ff"), "strength": 0.9})
+	add_child(hover_glow)
+	ship_shadow = MeshInstance3D.new()
+	var sq := QuadMesh.new()
+	sq.size = Vector2(2.6, 2.0)
+	ship_shadow.mesh = sq
+	ship_shadow.rotation_degrees.x = -90
+	ship_shadow.material_override = Vis.shader_mat(Vis.SHADOW_SHADER)
+	add_child(ship_shadow)
 
 func _build_course() -> void:
 	for child in course_root.get_children():
 		child.queue_free()
-	var light_roads: Array[Transform3D] = []
-	var dark_roads: Array[Transform3D] = []
+	_apply_theme()
+	var th: Dictionary = Themes.get_theme(level)
+	hazards.clear()
+	lamps.clear()
+	lamp_next = 0
+	road_mat = Vis.shader_mat(Vis.ROAD_SHADER, {"base": th.road, "base2": th.road2, "edge": th.edge})
+	var roads: Array[Transform3D] = []
+	var pad_mats := {
+		Track.Tile.FUEL: Vis.shader_mat(Vis.PAD_SHADER, {"col": Color("37bfff"), "kind": 0.0, "speed": 1.2}),
+		Track.Tile.OXYGEN: Vis.shader_mat(Vis.PAD_SHADER, {"col": Color("54ecae"), "kind": 1.0}),
+		Track.Tile.BOOST: Vis.shader_mat(Vis.PAD_SHADER, {"col": Color("ffcf5a"), "kind": 2.0, "speed": 3.0}),
+		Track.Tile.HAZARD: Vis.shader_mat(Vis.PAD_SHADER, {"col": Color("ff3a5a"), "kind": 3.0}),
+	}
+	var pad_mesh := PlaneMesh.new()
+	pad_mesh.size = Vector2(3.6, 3.6)
 	for row in range(track.length(level)):
 		for lane in range(5):
 			var kind: int = track.tile_at(level, row, lane)
@@ -177,42 +275,288 @@ func _build_course() -> void:
 				continue
 			var x: float = LANE_X[lane]
 			var z := -(float(row) + 0.5) * TILE_SIZE
+			roads.append(Transform3D(Basis.IDENTITY, Vector3(x, -0.24, z)))
 			if kind == Track.Tile.ROAD:
-				var road_transform := Transform3D(Basis.IDENTITY, Vector3(x, -0.24, z))
-				if (row + lane) % 2 == 0:
-					light_roads.append(road_transform)
-				else:
-					dark_roads.append(road_transform)
 				continue
-			var shade := Color("364e90") if (row + lane) % 2 == 0 else Color("2d437e")
-			if kind == Track.Tile.FUEL:
-				shade = Color("37bfff")
-			elif kind == Track.Tile.OXYGEN:
-				shade = Color("54ecae")
-			elif kind == Track.Tile.HAZARD:
-				shade = Color("e15a70")
-			elif kind == Track.Tile.BOOST:
-				shade = Color("edba58")
-			_box(course_root, Vector3(3.85, 0.42, 3.85), Vector3(x, -0.24, z), shade, kind != Track.Tile.ROAD)
+			var pad := MeshInstance3D.new()
+			pad.mesh = pad_mesh
+			pad.material_override = pad_mats[kind]
+			pad.position = Vector3(x, 0.0, z)
+			course_root.add_child(pad)
 			if kind == Track.Tile.HAZARD:
-				_box(course_root, Vector3(1.2, 1.25, 1.25), Vector3(x, 0.62, z), Color("ff4f69"), true)
-			elif kind in [Track.Tile.FUEL, Track.Tile.OXYGEN, Track.Tile.BOOST]:
-				_box(course_root, Vector3(2.4, 0.07, 2.4), Vector3(x, 0.025, z), Color("d6faff"), true)
-				if kind == Track.Tile.BOOST:
-					_box(course_root, Vector3(3.5, 0.12, 0.38), Vector3(x, 0.12, z + 1.0), Color("fff7ad"), true)
-					_box(course_root, Vector3(3.5, 0.12, 0.38), Vector3(x, 0.12, z - 1.0), Color("fff7ad"), true)
+				_make_hazard(Vector3(x, 0.85, z))
+	_road_batch(roads, Color.WHITE)
 	_build_parcels()
-	_road_batch(light_roads, Color("364e90"))
-	_road_batch(dark_roads, Color("2d437e"))
-	for row in range(Track.LAUNCH_ROWS[level] + 2, Track.SKY_GAP_ENDS[level] + 1, 3):
-		for side in [-1, 1]:
-			_box(course_root, Vector3(0.2, 2.2, 0.2), Vector3(side * 10.1, 0.3, -(float(row) + 0.5) * TILE_SIZE), Color("7feaff"), true)
-	for lane in range(5):
-		_box(course_root, Vector3(3.8, 0.1, 0.45), Vector3(LANE_X[lane], 0.05, -track.length(level) * TILE_SIZE + 1), Color("ffe281"), true)
+	_build_decor(th)
+	_build_lamps()
+	_build_checkpoints(th)
+	_build_finish(th)
+	# 하이퍼 점프 구간: 궤적을 따라 빛 고리
+	var g: float = Track.GRAVITY[level]
+	var vy: float = 22.0 * JUMP_HEIGHT_MULTIPLIER
+	for k in range(1, 10):
+		var tt: float = k / 10.0 * 2.0 * vy / g
+		var rz: float = -(float(Track.LAUNCH_ROWS[level]) + 0.5) * TILE_SIZE - 66.0 * tt
+		var ry: float = SHIP_HEIGHT + vy * tt - 0.5 * g * tt * tt + 1.6
+		var ring := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 2.6
+		tm.outer_radius = 2.85
+		tm.rings = 32
+		tm.ring_segments = 6
+		ring.mesh = tm
+		ring.rotation_degrees.x = 90
+		ring.position = Vector3(0, ry, rz)
+		ring.material_override = Vis.emissive(Color(th.accent), 2.5)
+		course_root.add_child(ring)
+
+func _make_hazard(pos: Vector3) -> void:
+	var root := Node3D.new()
+	root.position = pos
+	course_root.add_child(root)
+	var core := MeshInstance3D.new()
+	var sm := SphereMesh.new()
+	sm.radius = 0.5
+	sm.height = 1.0
+	sm.radial_segments = 16
+	sm.rings = 8
+	core.mesh = sm
+	core.material_override = Vis.solid(Color("2a1018"), 0.8, 0.3)
+	root.add_child(core)
+	var glow_core := MeshInstance3D.new()
+	var gs := SphereMesh.new()
+	gs.radius = 0.3
+	gs.height = 0.6
+	glow_core.mesh = gs
+	glow_core.material_override = Vis.emissive(Color("ff2a4a"), 5.0)
+	glow_core.position = Vector3(0, 0, 0)
+	root.add_child(glow_core)
+	var spike_mesh := CylinderMesh.new()
+	spike_mesh.top_radius = 0.0
+	spike_mesh.bottom_radius = 0.18
+	spike_mesh.height = 0.75
+	spike_mesh.radial_segments = 6
+	var spike_mat := Vis.emissive(Color("ff5a6a"), 2.0)
+	for d in [Vector3.UP, Vector3.DOWN, Vector3.LEFT, Vector3.RIGHT, Vector3.FORWARD, Vector3.BACK, Vector3(1, 1, 1).normalized(), Vector3(-1, 1, -1).normalized(), Vector3(1, -1, -1).normalized(), Vector3(-1, -1, 1).normalized()]:
+		var sp := MeshInstance3D.new()
+		sp.mesh = spike_mesh
+		sp.material_override = spike_mat
+		sp.position = d * 0.62
+		sp.basis = Basis(Quaternion(Vector3.UP, d))
+		root.add_child(sp)
+	var halo := MeshInstance3D.new()
+	var hq := QuadMesh.new()
+	hq.size = Vector2(3.2, 3.2)
+	halo.mesh = hq
+	halo.material_override = Vis.shader_mat(Vis.GLOW_BB_SHADER, {"col": Color("ff2a4a"), "strength": 0.7})
+	root.add_child(halo)
+	hazards.append(root)
+
+func _build_decor(th: Dictionary) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 900 + level
+	var length_z := track.length(level) * TILE_SIZE
+	var deco: String = th.deco
+	var mesh: Mesh
+	var mat: Material
+	match deco:
+		"crystal", "ice":
+			var pm := CylinderMesh.new()
+			pm.top_radius = 0.0
+			pm.bottom_radius = 1.0
+			pm.height = 3.0
+			pm.radial_segments = 5
+			pm.rings = 1
+			mesh = pm
+			mat = Vis.emissive(Color(th.accent).darkened(0.35), 0.5) if deco == "crystal" else Vis.solid(Color(th.rock), 0.3, 0.15)
+		_:
+			var sm := SphereMesh.new()
+			sm.radius = 1.0
+			sm.height = 2.0
+			sm.radial_segments = 7
+			sm.rings = 5
+			mesh = sm
+			mat = Vis.solid(Color(th.rock), 0.05, 0.9)
+	var count := int(length_z / 9.0)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = mesh
+	mm.instance_count = count
+	for i in count:
+		var side := -1.0 if i % 2 == 0 else 1.0
+		var x := side * rng.randf_range(20.0, 72.0)
+		var y := rng.randf_range(-28.0, 22.0)
+		var z := -rng.randf_range(-30.0, length_z + 60.0)
+		var sc := rng.randf_range(0.6, 3.6) * (1.0 + absf(x) / 60.0)
+		var basis := Basis(Vector3(rng.randf_range(-1, 1), rng.randf_range(-1, 1), rng.randf_range(-1, 1)).normalized(), rng.randf_range(0, TAU))
+		basis = basis.scaled(Vector3(sc * rng.randf_range(0.7, 1.3), sc * rng.randf_range(0.6, 1.2), sc * rng.randf_range(0.7, 1.3)))
+		mm.set_instance_transform(i, Transform3D(basis, Vector3(x, y, z)))
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = mm
+	node.material_override = mat
+	course_root.add_child(node)
+	# 용암 위성: 빛나는 균열 조각 / 은하: 금빛 고리 / 유성: 빛나는 유성 꼬리
+	if deco in ["lava", "meteor", "galaxy"]:
+		var col: Color = th.accent
+		for i in int(length_z / 40.0):
+			var p := Vector3((-1.0 if i % 2 == 0 else 1.0) * rng.randf_range(20, 60), rng.randf_range(-10, 25), -rng.randf_range(0, length_z))
+			var mi := MeshInstance3D.new()
+			if deco == "galaxy":
+				var tm := TorusMesh.new()
+				tm.inner_radius = 3.0
+				tm.outer_radius = 3.3
+				mi.mesh = tm
+				mi.rotation_degrees = Vector3(rng.randf_range(0, 90), rng.randf_range(0, 90), 0)
+			else:
+				var cm := CylinderMesh.new()
+				cm.top_radius = 0.02
+				cm.bottom_radius = 0.35
+				cm.height = rng.randf_range(8, 18)
+				mi.mesh = cm
+				mi.rotation_degrees = Vector3(70, rng.randf_range(-30, 30), rng.randf_range(-20, 20)) if deco == "meteor" else Vector3(0, 0, 0)
+				if deco == "lava":
+					var sm2 := SphereMesh.new()
+					sm2.radius = rng.randf_range(0.6, 1.6)
+					sm2.height = sm2.radius * 2.0
+					mi.mesh = sm2
+			mi.material_override = Vis.emissive(col, 2.5)
+			mi.position = p
+			course_root.add_child(mi)
+	# 멀리 보이는 거대한 성운 기둥 (깊이감)
+	var pillar := CylinderMesh.new()
+	pillar.top_radius = 6.0
+	pillar.bottom_radius = 12.0
+	pillar.height = 120.0
+	for i in 6:
+		var mi2 := MeshInstance3D.new()
+		mi2.mesh = pillar
+		mi2.material_override = Vis.solid(Color(th.rock).darkened(0.5), 0.0, 1.0)
+		mi2.position = Vector3((-1.0 if i % 2 == 0 else 1.0) * rng.randf_range(110, 170), -80, -rng.randf_range(0, length_z))
+		course_root.add_child(mi2)
+
+func _build_lamps() -> void:
+	# 꺼진 별길 신호등: 콩떡이 지나가면 하나씩 켜진다
+	var pole := CylinderMesh.new()
+	pole.top_radius = 0.07
+	pole.bottom_radius = 0.12
+	pole.height = 2.4
+	pole.radial_segments = 6
+	var pole_mat := Vis.solid(Color("3a4468"), 0.6, 0.4)
+	var lamp_mesh := SphereMesh.new()
+	lamp_mesh.radius = 0.3
+	lamp_mesh.height = 0.6
+	lamp_mesh.radial_segments = 10
+	lamp_mesh.rings = 6
+	var off_mat := Vis.solid(Color("2a3048"), 0.3, 0.4)
+	for row in range(4, track.length(level) - 2, 6):
+		var gap_zone: bool = row > Track.LAUNCH_ROWS[level] + 1 and row <= Track.SKY_GAP_ENDS[level]
+		var z := -(float(row) + 0.5) * TILE_SIZE
+		for side in [-1.0, 1.0]:
+			var base := Vector3(side * 11.0, 0.0, z)
+			if gap_zone:
+				base.y = -1.0
+			var p := MeshInstance3D.new()
+			p.mesh = pole
+			p.material_override = pole_mat
+			p.position = base + Vector3(0, 1.0, 0)
+			course_root.add_child(p)
+			var lamp := MeshInstance3D.new()
+			lamp.mesh = lamp_mesh
+			lamp.material_override = off_mat
+			lamp.position = base + Vector3(0, 2.35, 0)
+			course_root.add_child(lamp)
+			lamps.append([z, lamp])
+
+func _build_checkpoints(th: Dictionary) -> void:
+	checkpoints.clear()
+	checkpoint_i = -1
+	var length_rows := track.length(level)
+	var start: int = Track.LANDING_ROWS[level] + 2
+	var targets := [start, start + int((length_rows - start) * 0.33), start + int((length_rows - start) * 0.66)]
+	for target in targets:
+		var row: int = target
+		var found := -1
+		while row < length_rows - 10:
+			var ok := true
+			for r in range(row, row + 3):
+				for lane in 5:
+					if track.tile_at(level, r, lane) in [Track.Tile.GAP, Track.Tile.HAZARD]:
+						ok = false
+			if ok:
+				found = row
+				break
+			row += 1
+		if found < 0:
+			continue
+		checkpoints.append(found)
+		var z := -(float(found) + 0.5) * TILE_SIZE
+		var arch := MeshInstance3D.new()
+		var tm := TorusMesh.new()
+		tm.inner_radius = 11.2
+		tm.outer_radius = 11.7
+		tm.rings = 64
+		tm.ring_segments = 8
+		arch.mesh = tm
+		arch.rotation_degrees.x = 90
+		arch.position = Vector3(0, -1.5, z)
+		arch.material_override = Vis.emissive(Color(th.edge), 2.2)
+		course_root.add_child(arch)
+
+func _build_finish(th: Dictionary) -> void:
 	var finish_z := -track.length(level) * TILE_SIZE + 2.0
-	for side in [-1, 1]:
-		_box(course_root, Vector3(0.8, 5.0, 0.8), Vector3(side * 10.0, 2.5, finish_z), Color("8be9ff"), true)
-	_box(course_root, Vector3(21, 0.8, 0.8), Vector3(0, 5, finish_z), Color("8be9ff"), true)
+	for lane in range(5):
+		var stripe := MeshInstance3D.new()
+		var bm := BoxMesh.new()
+		bm.size = Vector3(3.8, 0.05, 1.0)
+		stripe.mesh = bm
+		stripe.position = Vector3(LANE_X[lane], 0.01, finish_z + 1.0)
+		stripe.material_override = Vis.emissive(Color.WHITE if lane % 2 == 0 else Color(th.accent), 2.0)
+		course_root.add_child(stripe)
+	# 우체국 정류장 아치
+	for side in [-1.0, 1.0]:
+		var pillar := MeshInstance3D.new()
+		var cm := CylinderMesh.new()
+		cm.top_radius = 0.6
+		cm.bottom_radius = 0.9
+		cm.height = 9.0
+		pillar.mesh = cm
+		pillar.position = Vector3(side * 11.5, 4.0, finish_z)
+		pillar.material_override = Vis.solid(Color("e8e0f8"), 0.3, 0.4)
+		course_root.add_child(pillar)
+		var cap := MeshInstance3D.new()
+		var sm := SphereMesh.new()
+		sm.radius = 1.0
+		sm.height = 2.0
+		cap.mesh = sm
+		cap.position = Vector3(side * 11.5, 9.0, finish_z)
+		cap.material_override = Vis.emissive(Color(th.accent), 3.0)
+		course_root.add_child(cap)
+	var arc := MeshInstance3D.new()
+	var tm := TorusMesh.new()
+	tm.inner_radius = 11.0
+	tm.outer_radius = 12.0
+	tm.rings = 64
+	arc.mesh = tm
+	arc.rotation_degrees.x = 90
+	arc.position = Vector3(0, 4.0, finish_z)
+	arc.material_override = Vis.emissive(Color(th.accent), 2.5)
+	course_root.add_child(arc)
+	var sign_box := MeshInstance3D.new()
+	var bm2 := BoxMesh.new()
+	bm2.size = Vector3(9.0, 1.8, 0.4)
+	sign_box.mesh = bm2
+	sign_box.position = Vector3(0, 13.5, finish_z)
+	sign_box.material_override = Vis.solid(Color("c84a3a"), 0.2, 0.5)
+	course_root.add_child(sign_box)
+	var label := Label3D.new()
+	label.text = "은하 우체국 정류장"
+	label.font = FONT
+	label.font_size = 72
+	label.pixel_size = 0.012
+	label.position = Vector3(0, 13.5, finish_z + 0.25)
+	label.modulate = Color("fff3d0")
+	label.outline_size = 0
+	course_root.add_child(label)
 
 func _build_parcels() -> void:
 	parcels.clear()
@@ -237,6 +581,7 @@ func _build_parcels() -> void:
 		_box(node, Vector3(1.0, 0.8, 1.0), Vector3.ZERO, Color("c88a4a"), false)
 		_box(node, Vector3(1.05, 0.12, 0.25), Vector3(0, 0.36, 0), Color("ffe281"), true)
 		_box(node, Vector3(0.25, 0.12, 1.05), Vector3(0, 0.36, 0), Color("ffe281"), true)
+		_parcel_halo(node, 2.6)
 		parcel_nodes.append(node)
 		n += 1
 	# 하이퍼 점프 궤적 위에도 소포 세 개
@@ -253,7 +598,16 @@ func _build_parcels() -> void:
 		course_root.add_child(node2)
 		_box(node2, Vector3(1.4, 1.1, 1.4), Vector3.ZERO, Color("e0a050"), false)
 		_box(node2, Vector3(1.45, 0.15, 0.3), Vector3(0, 0.5, 0), Color("fff7ad"), true)
+		_parcel_halo(node2, 3.4)
 		parcel_nodes.append(node2)
+
+func _parcel_halo(node: Node3D, sz: float) -> void:
+	var halo := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = Vector2(sz, sz)
+	halo.mesh = q
+	halo.material_override = Vis.shader_mat(Vis.GLOW_BB_SHADER, {"col": Color("ffcf6a"), "strength": 0.8})
+	node.add_child(halo)
 
 func _label(parent: Node, text_value: String, size: int, color: Color) -> Label:
 	var label := Label.new()
@@ -276,10 +630,15 @@ func _create_hud() -> void:
 	theme.default_font = fv
 	ui.theme = theme
 	hud.add_child(ui)
+	touch_ui = DisplayServer.is_touchscreen_available()
 	speed_lines = SpeedLinesScript.new()
 	speed_lines.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	speed_lines.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(speed_lines)
+	hud_draw = HudScript.new()
+	hud_draw.game = self
+	hud_draw.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	hud_draw.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var top := HBoxContainer.new()
 	top.position = Vector2(24, 20)
 	top.size = Vector2(1230, 46)
@@ -351,11 +710,29 @@ func _create_hud() -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.focus_mode = Control.FOCUS_NONE
 		button.add_theme_font_size_override("font_size", 23)
+		var is_jump: bool = spec[1] == "jump"
+		for st in ["normal", "hover", "pressed", "focus"]:
+			var sb := StyleBoxFlat.new()
+			sb.set_corner_radius_all(55)
+			sb.anti_aliasing = true
+			var base := Color("ffcf5a") if is_jump else Color(0.08, 0.14, 0.32)
+			sb.bg_color = Color(base, 0.9 if st != "pressed" else 1.0)
+			if st == "pressed":
+				sb.bg_color = base.lightened(0.25)
+			sb.border_color = Color("fff3c8") if is_jump else Color(0.55, 0.9, 1.0, 0.6)
+			sb.set_border_width_all(2)
+			sb.shadow_color = Color(0, 0, 0, 0.35)
+			sb.shadow_size = 6
+			button.add_theme_stylebox_override(st, sb)
+		button.add_theme_color_override("font_color", Color("2a1a08") if is_jump else Color.WHITE)
+		button.add_theme_color_override("font_pressed_color", Color("2a1a08") if is_jump else Color.WHITE)
+		button.add_theme_color_override("font_hover_color", Color("2a1a08") if is_jump else Color.WHITE)
 		buttons.add_child(button)
 		action_buttons[spec[1]] = button
 		button.button_down.connect(_touch_down.bind(spec[1]))
 		button.button_up.connect(_touch_up.bind(spec[1]))
 		button.mouse_exited.connect(_touch_up.bind(spec[1]))
+	ui.add_child(hud_draw)
 	overlay = OverlayScript.new()
 	overlay.game = self
 	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -422,6 +799,16 @@ func _start() -> void:
 	_refresh_actions()
 	parcels_got.clear()
 	_build_course()
+	checkpoint_i = -1
+	near_misses = 0
+	last_row = -1
+	combo = 0
+	combo_t = 0.0
+	popups.clear()
+	crash_t = 0.0
+	countdown = 0.0
+	character_sprite.visible = true
+	thruster.emitting = true
 	_update_character_pose(0.0)
 	_update_display()
 	was_grounded = true
@@ -435,10 +822,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if overlay and overlay.handles_mode():
 		overlay.on_key(event.keycode)
 		return
-	if event.keycode in [KEY_ENTER, KEY_SPACE] and mode == "failed":
-		_retry()
+	if event.keycode in [KEY_ENTER, KEY_SPACE, KEY_KP_ENTER] and mode == "failed":
+		if crash_t > 0.4: _retry()
 	elif event.keycode == KEY_R and mode in ["playing", "failed", "paused"]:
-		_retry()
+		restart_course()
 	elif event.keycode == KEY_ESCAPE and mode == "playing":
 		mode = "paused"
 	elif event.keycode == KEY_ESCAPE and mode == "paused":
@@ -446,8 +833,48 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	elif event.keycode == KEY_Q and mode in ["paused", "failed"]:
 		go_title()
 
-func _retry() -> void:
+func restart_course() -> void:
 	_start()
+	countdown = 2.4
+
+func _retry() -> void:
+	if mode == "failed" and checkpoint_i >= 0:
+		_resume_checkpoint()
+		return
+	_start()
+	countdown = 2.4
+
+# 체크포인트에서 다시: 소포·시간은 유지, 연료·산소는 최소 70
+func _resume_checkpoint() -> void:
+	var row: int = checkpoints[checkpoint_i]
+	var kept_parcels := parcels_got.duplicate()
+	var kept_time := elapsed
+	var kept_cp := checkpoint_i
+	var kept_fuel := maxf(fuel, 70.0)
+	var kept_oxy := maxf(oxygen, 70.0)
+	_start()
+	checkpoint_i = kept_cp
+	parcels_got = kept_parcels
+	for i in parcels_got:
+		parcel_nodes[i].visible = false
+	elapsed = kept_time + 3.0
+	fuel = kept_fuel
+	oxygen = kept_oxy
+	player_z = -(float(row) + 0.5) * TILE_SIZE
+	speed = 16.0
+	countdown = 1.6
+	_light_lamps_until(player_z)
+	_popup("체크포인트에서 다시 출발  +3초", Color("8be9ff"))
+
+func _light_lamps_until(z: float) -> void:
+	while lamp_next < lamps.size() and float(lamps[lamp_next][0]) >= z:
+		(lamps[lamp_next][1] as MeshInstance3D).material_override = lamp_on_mat
+		lamp_next += 1
+
+func _popup(text_value: String, color: Color) -> void:
+	popups.append([text_value, 0.0, color])
+	if popups.size() > 4:
+		popups.remove_at(0)
 
 # ───────── 흐름 ─────────
 func _load_save() -> void:
@@ -482,9 +909,23 @@ func begin_course(idx: int, story: bool) -> void:
 		_build_course()
 	else:
 		_start()
+		countdown = 3.2
 
 func _start_from_dialog() -> void:
 	_start()
+	countdown = 3.2
+
+# 시간 메달 기준(초): 금·은·동
+func medal_times(lv: int) -> Array:
+	var dist: float = track.length(lv) * TILE_SIZE
+	return [snappedf(dist / 44.0, 0.5), snappedf(dist / 36.0, 0.5), snappedf(dist / 28.0, 0.5)]
+
+func medal_for(lv: int, sec: float) -> int:
+	var mt := medal_times(lv)
+	for i in 3:
+		if sec <= float(mt[i]):
+			return 3 - i
+	return 0
 
 func finish_course() -> void:
 	var key := str(level)
@@ -498,9 +939,11 @@ func finish_course() -> void:
 	if new_time: rec.time = elapsed
 	rec.parcels = maxi(int(rec.get("parcels", 0)), got)
 	rec.stars = maxi(int(rec.get("stars", 0)), stars_n)
+	var medal := medal_for(level, elapsed)
+	rec.medal = maxi(int(rec.get("medal", 0)), medal)
 	save.best[key] = rec
 	save.cleared = maxi(int(save.cleared), level + 1)
-	last_result = {"time": elapsed, "got": got, "total": total, "stars": stars_n, "new_time": new_time, "level": level}
+	last_result = {"time": elapsed, "got": got, "total": total, "stars": stars_n, "new_time": new_time, "level": level, "medal": medal, "checkpoint": checkpoint_i, "near": near_misses}
 	write_save()
 	sfx.play("clear")
 	sfx.music("")
@@ -539,6 +982,29 @@ func toggle_sound() -> void:
 func _physics_process(delta: float) -> void:
 	for node in parcel_nodes:
 		node.rotation.y += delta * 2.0
+	for h in hazards:
+		h.rotation.y += delta * 1.6
+		h.rotation.x += delta * 0.9
+	shake = maxf(0.0, shake - delta * 2.5)
+	combo_t = maxf(0.0, combo_t - delta)
+	if combo_t <= 0.0:
+		combo = 0
+	for pp in popups:
+		pp[1] += delta
+	popups = popups.filter(func(pp): return pp[1] < 1.6)
+	if mode == "failed":
+		crash_t += delta
+	_update_ship_fx(delta)
+	if mode == "playing" and countdown > 0.0:
+		var before := int(ceil(countdown))
+		countdown = maxf(0.0, countdown - delta)
+		var after := int(ceil(countdown))
+		if after != before and sfx:
+			sfx.play("blip" if after > 0 else "boost", 1.0 if after > 0 else 1.4)
+		ship.position = Vector3(player_x, player_y, player_z)
+		_update_camera(delta)
+		_update_display()
+		return
 	if mode != "playing":
 		if mode in ["title", "select", "records", "dialog", "ending"]:
 			# 표지 뒤에서 천천히 달리는 장면
@@ -602,12 +1068,18 @@ func _physics_process(delta: float) -> void:
 			match tile:
 				Track.Tile.FUEL:
 					fuel = minf(100, fuel + 60)
+					Vis.burst(fx_root, Vector3(player_x, 0.6, player_z), Color("37bfff"), 20, 7.0)
+					_popup("연료 +60", Color("77daff"))
 					if sfx: sfx.play("fuel")
 				Track.Tile.OXYGEN:
 					oxygen = minf(100, oxygen + 38)
+					Vis.burst(fx_root, Vector3(player_x, 0.6, player_z), Color("54ecae"), 20, 7.0)
+					_popup("산소 +38", Color("80f4c1"))
 					if sfx: sfx.play("oxygen")
 				Track.Tile.BOOST:
 					if sfx: sfx.play("boost")
+					shake = 0.6
+					_popup("하이퍼 점프!", Color("ffe281"))
 					boost_time = 4.5
 					speed = 66.0
 					vertical_speed = 22.0 * JUMP_HEIGHT_MULTIPLIER
@@ -618,7 +1090,39 @@ func _physics_process(delta: float) -> void:
 		if absf(pp.z - player_z) < 2.0 and absf(pp.x - player_x) < 2.0 and absf(pp.y - (player_y + 0.8)) < 1.6:
 			parcels_got.append(i)
 			parcel_nodes[i].visible = false
-			if sfx: sfx.play("parcel", 1.0 + parcels_got.size() * 0.005)
+			combo = combo + 1 if combo_t > 0.0 else 1
+			combo_t = 4.0
+			Vis.burst(fx_root, pp, Color("ffcf6a"), 26, 9.0)
+			_popup("소포 +1" if combo < 2 else "소포 연속 x%d!" % combo, Color("ffe281"))
+			if sfx: sfx.play("parcel", 1.0 + mini(combo, 8) * 0.06)
+	var grounded_now := player_y <= SHIP_HEIGHT + 0.001 and vertical_speed == 0.0
+	if grounded_now and not was_grounded:
+		shake = maxf(shake, 0.35)
+		Vis.burst(fx_root, Vector3(player_x, 0.2, player_z), Color(Themes.get_theme(level).edge), 14, 5.0, 0.5)
+		if sfx: sfx.play("land")
+	was_grounded = grounded_now
+	_light_lamps_until(player_z)
+	# 아슬아슬: 옆 차선의 장애물을 빠르게 스쳐 지나감
+	if row != last_row:
+		last_row = row
+		if speed > 30.0 and player_y < 1.7 and tile != Track.Tile.HAZARD:
+			for dl in [-1, 1]:
+				if track.tile_at(level, row, lane + dl) == Track.Tile.HAZARD and absf(player_x - LANE_X[clampi(lane + dl, 0, 4)]) < 4.6:
+					near_misses += 1
+					fuel = minf(100.0, fuel + 3.0)
+					_popup("아슬아슬!  연료 +3", Color("ff9ab0"))
+					if sfx: sfx.play("blip", 1.6)
+					break
+	for ci in range(checkpoint_i + 1, checkpoints.size()):
+		if -player_z >= (float(checkpoints[ci]) + 0.5) * TILE_SIZE:
+			checkpoint_i = ci
+			_popup("체크포인트 %d/%d" % [ci + 1, checkpoints.size()], Color("8be9ff"))
+			Vis.burst(fx_root, Vector3(player_x, 1.5, player_z - 2.0), Color("8be9ff"), 40, 12.0)
+			if sfx: sfx.play("clear", 1.5)
+	warn_t += dt
+	if (fuel < 25.0 or oxygen < 25.0) and warn_t > 1.2:
+		warn_t = 0.0
+		if sfx: sfx.play("warn")
 	fuel = maxf(0, fuel - dt * (3.0 + maxf(0, speed - 16) * 0.08))
 	oxygen = maxf(0, oxygen - dt * 3.8)
 	if fuel <= 0:
@@ -654,11 +1158,36 @@ func _update_character_pose(delta: float) -> void:
 		character_sprite.position.y = 1.65
 		character_sprite.rotation.z = 0.0
 
+func _update_ship_fx(_delta: float) -> void:
+	if hover_glow == null:
+		return
+	var lane := clampi(int(round(player_x / TILE_SIZE)) + 2, 0, 4)
+	var row := int(floor(-player_z / TILE_SIZE))
+	var over_road: bool = track.tile_at(level, row, lane) != Track.Tile.GAP and absf(player_x) < 10.2
+	var height := maxf(0.0, player_y - SHIP_HEIGHT)
+	var k := clampf(1.0 - height / 8.0, 0.0, 1.0)
+	hover_glow.visible = over_road and character_sprite.visible
+	ship_shadow.visible = hover_glow.visible
+	hover_glow.position = Vector3(player_x, 0.02, player_z)
+	ship_shadow.position = Vector3(player_x, 0.015, player_z + 0.2)
+	hover_glow.scale = Vector3.ONE * (0.7 + 0.5 * k)
+	(hover_glow.material_override as ShaderMaterial).set_shader_parameter("strength", 0.35 + 0.6 * k + (0.5 if boost_time > 0.0 else 0.0))
+	ship_shadow.scale = Vector3.ONE * (0.6 + 0.4 * k)
+	(ship_shadow.material_override as ShaderMaterial).set_shader_parameter("strength", 0.6 * k)
+	var spd := clampf((speed - 9.0) / 57.0, 0.0, 1.0)
+	thruster.initial_velocity_min = 3.0 + spd * 10.0
+	thruster.initial_velocity_max = 6.0 + spd * 16.0
+	thruster.scale_amount_max = 1.0 + spd * 1.2 + (0.8 if boost_time > 0.0 else 0.0)
+
 func _update_camera(dt: float) -> void:
 	var desired := Vector3(player_x * 0.45, maxf(5.0, player_y + (5.0 if boost_time > 0.0 else 4.3)), player_z + (15.0 if boost_time > 0.0 else 12.0))
 	camera.position = camera.position.lerp(desired, minf(1.0, dt * 5))
-	camera.fov = lerpf(camera.fov, 96.0 if boost_time > 0.0 else 72.0, minf(1.0, dt * 3.5))
+	camera.fov = lerpf(camera.fov, 96.0 if boost_time > 0.0 else 72.0 + clampf((speed - 16.0) / 44.0, 0.0, 1.0) * 8.0, minf(1.0, dt * 3.5))
 	camera.look_at(Vector3(player_x * 0.45, 0, player_z - 17), Vector3.UP)
+	if shake > 0.0:
+		var a := shake * shake * 0.5
+		camera.position += Vector3(randf_range(-a, a), randf_range(-a, a), 0)
+
 	for star in stars:
 		if star.global_position.z > camera.position.z + 35:
 			star.global_position.z -= 210
@@ -667,6 +1196,14 @@ func _fail(reason: String) -> void:
 	if mode == "playing":
 		mode = "failed"
 		message = reason
+		crash_t = 0.0
+		shake = 1.2
+		if fx_root:
+			Vis.burst(fx_root, ship.position + Vector3(0, 1.2, 0), Color("ff8a4a"), 60, 16.0, 1.1)
+			Vis.burst(fx_root, ship.position + Vector3(0, 1.2, 0), Color("ffe281"), 30, 9.0, 0.8)
+		if character_sprite and reason != "연료가 떨어졌습니다" and reason != "산소가 떨어졌습니다":
+			character_sprite.visible = false
+		if thruster: thruster.emitting = false
 		if sfx: sfx.play("fail")
 
 func _update_display() -> void:
@@ -674,23 +1211,19 @@ func _update_display() -> void:
 	fuel_bar.value = fuel
 	oxygen_bar.value = oxygen
 	var overlay_mode := mode in ["title", "select", "records", "dialog", "ending", "clear", "complete"]
-	status_label.get_parent().visible = not overlay_mode
-	fuel_bar.get_parent().visible = not overlay_mode
+	status_label.get_parent().visible = false
+	fuel_bar.get_parent().visible = false
 	# 숨겨도 배치가 유지되도록 투명도로만 감춘다
-	if joystick: joystick.modulate.a = 0.0 if overlay_mode else 1.0
-	for b in action_buttons.values(): b.modulate.a = 0.0 if overlay_mode else 1.0
+	var show_touch := touch_ui and not overlay_mode and mode != "failed" and mode != "paused"
+	if joystick:
+		joystick.modulate.a = 1.0 if show_touch else 0.0
+		joystick.mouse_filter = Control.MOUSE_FILTER_STOP if touch_ui else Control.MOUSE_FILTER_IGNORE
+	for b in action_buttons.values():
+		b.modulate.a = 1.0 if show_touch else 0.0
+		b.mouse_filter = Control.MOUSE_FILTER_STOP if touch_ui else Control.MOUSE_FILTER_IGNORE
 	if mode == "playing" or mode == "paused" or mode == "failed":
 		status_label.text = "%s  %s   속도 %02d   %d%%   소포 %d/%d   %s" % ["코스 %d" % (level + 1), Track.NAMES[level], int(speed * 10), int(clampf(-player_z / (track.length(level) * TILE_SIZE) * 100, 0, 100)), parcels_got.size(), parcels.size(), _fmt(elapsed)]
 	match mode:
-		"playing":
-			title_label.text = "HYPER JUMP" if boost_time > 0.0 and player_y < 3.0 else ""
-			help_label.text = ""
-		"paused":
-			title_label.text = "일시정지"
-			help_label.text = "ESC 계속 · R 다시 시작 · Q 표지로"
-		"failed":
-			title_label.text = "배달 실패…"
-			help_label.text = message + "\nENTER / SPACE / R 다시 시작 · Q 표지로"
 		_:
 			title_label.text = ""
 			help_label.text = ""

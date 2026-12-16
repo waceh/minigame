@@ -6,11 +6,11 @@
     <meta name="theme-color" content="#101c30">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="하늘 발판">
-    <title>하늘 발판: 콩이의 목도리</title>
+    <title>하늘 발판</title>
     <link rel="manifest" href="jumpking.webmanifest">
     <link rel="apple-touch-icon" href="jumpking/web/index.apple-touch-icon.png">
-    <link rel="stylesheet" href="css/jumpking.css?v=2.2.0">
-    <script src="js/jumpking/mobile.js?v=2.2.0" defer></script>
+    <link rel="stylesheet" href="css/jumpking.css?v=3.0.0">
+    <script src="js/jumpking/mobile.js?v=3.0.0" defer></script>
 </head>
 <body>
     <main class="game-shell" id="gameShell">
@@ -33,7 +33,7 @@
                         <svg class="icon-shrink" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4v5H4M20 9h-5V4M15 20v-5h5M4 15h5v5"/></svg>
                     </button>
                 </div>
-                <iframe id="gameFrame" src="jumpking/web/index.html?v=2.2.0" title="하늘 발판 게임" allow="autoplay; fullscreen" tabindex="0"></iframe>
+                <iframe id="gameFrame" src="jumpking/web/index.html?v=3.0.0" title="하늘 발판 게임" allow="autoplay; fullscreen" tabindex="0"></iframe>
             </div>
             <div class="jump-pad touch-controls">
                 <div class="charge-label" id="chargeLabel">눌러서 충전</div>
@@ -46,13 +46,13 @@
             <div class="menu-card">
                 <span class="menu-eyebrow">SKY STEPS</span>
                 <h2 id="menuTitle">하늘 발판</h2>
-                <span class="menu-sub">콩이의 목도리</span>
-                <p id="menuDescription">회오리바람에 날아간 할머니의 목도리를 찾아, 여우 콩이와 함께 하늘 탑 꼭대기까지 올라가세요.</p>
+                <span class="menu-sub">꾹 모았다가, 톡 떼서, 하늘 끝까지</span>
+                <p id="menuDescription">여우 콩이와 함께 다섯 구역을 지나 하늘 꼭대기의 종을 울려 보세요. 캐주얼 모드는 점프 가이드와 깃발 복귀가 있어요.</p>
                 <p class="touch-instructions">왼손 조이스틱으로 방향을 정하고<br>오른손으로 점프를 꾹 눌렀다 떼세요.</p>
-                <p class="keyboard-instructions">A/D 또는 ← → 이동 · 스페이스 충전 후 점프 · C 캠프 복귀</p>
+                <p class="keyboard-instructions">A/D 또는 ← → 이동 · 스페이스 충전 후 점프 · ↑ 위 보기 · C 깃발 복귀</p>
                 <p class="menu-hint touch-instructions">가로 화면을 권장해요. 충전 중에도 방향을 바꿀 수 있어요.</p>
                 <button class="primary-button" id="resumeBtn" type="button" disabled>게임 불러오는 중…</button>
-                <button id="campBtn" type="button" hidden>캠프(모닥불)로 돌아가기</button>
+                <button id="campBtn" type="button" hidden>깃발로 돌아가기</button>
                 <button id="restartBtn" type="button" hidden>처음부터 다시 시작</button>
                 <button id="titleBtn" type="button" hidden>표지 화면으로</button>
                 <button id="installBtn" type="button" hidden>홈 화면에 설치</button>

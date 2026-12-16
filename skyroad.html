@@ -6,16 +6,28 @@
     <meta name="theme-color" content="#070e28">
     <title>별길 배달부: 시바 콩떡의 우주 택배</title>
     <style>
-        html, body { margin: 0; min-height: 100%; background: #070e28; color: #c9e1f7; font: 14px system-ui; }
-        body { min-height: 100dvh; display: flex; flex-direction: column; align-items: center; }
-        header { height: 42px; flex: 0 0 42px; display: flex; align-items: center; justify-content: space-between; width: min(100%, 1280px); }
-        a { color: #8be9ff; text-decoration: none; padding: 0 14px; }
-        iframe { border: 0; width: min(100vw, calc((100dvh - 42px) * 1.7778)); height: min(calc(100dvh - 42px), 56.25vw); background: #070e28; }
-        @media (max-width: 700px) { iframe { width: 100vw; height: calc(100dvh - 42px); } }
+        html, body { margin: 0; height: 100%; background: #050a1e; color: #c9e1f7; font: 14px system-ui, -apple-system, "Noto Sans KR", sans-serif; overflow: hidden; }
+        body { height: 100dvh; display: flex; flex-direction: column; }
+        header { height: 46px; flex: 0 0 46px; display: flex; align-items: center; gap: 10px; padding: 0 12px; background: linear-gradient(180deg, #0b1434, #070d26); border-bottom: 1px solid rgb(139 233 255 / 14%); }
+        header a { color: #8be9ff; text-decoration: none; padding: 7px 12px; border-radius: 10px; border: 1px solid rgb(139 233 255 / 22%); font-weight: 600; }
+        header a:hover { background: rgb(139 233 255 / 10%); }
+        header .title { flex: 1; text-align: center; font-weight: 700; letter-spacing: .02em; color: #e8f4ff; }
+        header .title small { color: #ffe281; font-weight: 600; margin-left: 6px; }
+        header button { font: inherit; color: #e8f4ff; background: rgb(12 20 46 / 80%); border: 1px solid rgb(255 255 255 / 20%); border-radius: 10px; min-height: 32px; padding: 4px 12px; cursor: pointer; }
+        header button:hover { border-color: rgb(139 233 255 / 50%); }
+        iframe { flex: 1; width: 100%; min-height: 0; border: 0; display: block; background: #050a1e; }
+        @media (max-width: 560px) { header .title small { display: none; } }
     </style>
 </head>
 <body>
-    <header><a href="index.html">← 게임 목록</a><span>별길 배달부 &nbsp;</span></header>
-    <iframe src="skyroad/web/index.html?v=2.0.1" title="별길 배달부 게임" allow="autoplay; fullscreen"></iframe>
+    <header><a href="index.html">← 게임 목록</a><span class="title">별길 배달부<small>시바 콩떡의 우주 택배</small></span><button type="button" id="fsBtn">전체 화면</button></header>
+    <iframe src="skyroad/web/index.html?v=3.0.0" title="별길 배달부 게임" allow="autoplay; fullscreen"></iframe>
+<script>
+document.getElementById('fsBtn').addEventListener('click', () => {
+    const f = document.querySelector('iframe');
+    if (document.fullscreenElement) document.exitFullscreen();
+    else (f.requestFullscreen ? f.requestFullscreen() : Promise.reject()).catch(() => {});
+});
+</script>
 <script src="js/common/mute.js?v=1"></script></body>
 </html>
