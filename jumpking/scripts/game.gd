@@ -193,14 +193,10 @@ func _ready() -> void:
 	add_child(player)
 	player.connect("launched", _on_player_launched)
 	player.connect("landed", _on_player_landed)
+	# 화면 단위 카메라: 한 화면(540) 안에서는 고정, 경계를 넘으면 다음 화면으로 빠르게 넘어간다
 	camera = Camera2D.new()
-	camera.position = Vector2(0, -75)
-	camera.limit_left = 0
-	camera.limit_right = 960
-	camera.limit_bottom = 540
-	camera.position_smoothing_enabled = true
-	camera.position_smoothing_speed = 5.0
-	player.add_child(camera)
+	camera.position = Vector2(480, 270)
+	add_child(camera)
 	camera.make_current()
 	title_cam = Camera2D.new()
 	title_cam.limit_left = 0
@@ -290,7 +286,7 @@ func begin_play() -> void:
 	if not camera.is_current():
 		overlay.fade = 1.0
 	camera.make_current()
-	camera.reset_smoothing()
+	snap_camera()
 	launch_y = player.position.y
 	player.set_physics_process(true)
 	var z := zone_of(player.position.y)
@@ -307,7 +303,7 @@ func play_dialog(lines: Array, next_state: String) -> void:
 	if not camera.is_current():
 		overlay.fade = 1.0
 		camera.make_current()
-		camera.reset_smoothing()
+		snap_camera()
 	clear_controls()
 	player.set_physics_process(false)
 	post_state()
@@ -350,7 +346,7 @@ func warp_to_camp() -> void:
 	sfx.play("warp")
 	player.spawn_particles(14, Color("ffd56d"), 1.0)
 	overlay.fade = 0.8
-	camera.reset_smoothing()
+	snap_camera()
 
 func toggle_music() -> void:
 	data.music = not data.music
@@ -367,11 +363,35 @@ func post_state() -> void:
 		return
 	JavaScriptBridge.eval("window.parent.postMessage(%s, window.location.origin)" % JSON.stringify({"type": "jumpking-mode", "state": state, "mode": mode}))
 
+const SCREEN_H := 540.0
+
+func screen_index(y: float) -> int:
+	return int(floor((540.0 - y) / SCREEN_H))
+
+func camera_target() -> Vector2:
+	var idx := screen_index(player.position.y)
+	var top := 540.0 - SCREEN_H * (idx + 1)
+	var cy := top + SCREEN_H * 0.5
+	var view_h := get_viewport_rect().size.y / camera.zoom.y
+	if view_h < SCREEN_H:
+		# 화면이 납작하면 한 화면 안에서만 콩이를 따라간다
+		cy = clampf(player.position.y, top + view_h * 0.5, top + SCREEN_H - view_h * 0.5)
+	elif idx == 0:
+		cy = 540.0 - view_h * 0.5
+	return Vector2(480, cy)
+
+func snap_camera() -> void:
+	camera.position = camera_target()
+
 func update_camera_layout() -> void:
 	# Keep the whole course width visible; portrait screens reveal more sky.
 	camera.zoom = Vector2.ONE * maxf(1.0, get_viewport_rect().size.x / 960.0)
 	if title_cam:
 		title_cam.zoom = camera.zoom
+	if ui:
+		var vs := get_viewport_rect().size
+		var k := clampf(vs.y / vs.x * 0.82, 1.0, 1.8)
+		ui.scale = Vector2(k, k)
 
 # ───────────────────────── 루프 ─────────────────────────
 func _process(delta: float) -> void:
@@ -394,7 +414,7 @@ func _process(delta: float) -> void:
 		var zi := floorf(h)
 		var alt := clampf(zi + smoothstep(0.72, 1.0, h - zi), 0.0, 4.0)
 		sky.set_view(alt, cy)
-		backdrop.update_view(Vector2(480, cy), alt)
+		backdrop.update_view(Vector2(480, cy), alt, get_viewport_rect().size.y / cam.zoom.y)
 	if get_tree().paused:
 		return
 	if state == "dialog":
@@ -405,6 +425,11 @@ func _process(delta: float) -> void:
 	shake_strength = move_toward(shake_strength, 0.0, delta * 15.0)
 	if camera:
 		camera.offset = Vector2(sin(shake_time * 47.0), cos(shake_time * 39.0)) * shake_strength
+		if state != "title":
+			var target := camera_target()
+			camera.position = camera.position.lerp(target, 1.0 - exp(-delta * 16.0))
+			if camera.position.distance_to(target) < 0.5:
+				camera.position = target
 	if state == "play":
 		run.time = float(run.time) + delta
 		if player.charging and not was_charging:
@@ -433,6 +458,7 @@ func _on_player_landed(strength: float) -> void:
 		run.drop = float(run.drop) + drop
 		fall_text = "%s  -%d m" % [Story.FALL_LINES[randi() % Story.FALL_LINES.size()], roundi(drop / 10.0)]
 		fall_t = 2.2
+		player.stun = 0.85
 		sfx.play("thud")
 		shake_strength = 8.0
 	else:
@@ -454,6 +480,7 @@ func make_hud() -> void:
 	ui.game = self
 	ui.set_anchors_preset(Control.PRESET_FULL_RECT)
 	layer.add_child(ui)
+	update_camera_layout()
 	# The web shell provides controls in CSS pixels outside the game viewport.
 	if not embedded_shell:
 		add_touch_button(layer, "move_left", Vector2(30, 402), "left")

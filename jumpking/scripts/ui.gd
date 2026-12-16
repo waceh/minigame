@@ -149,7 +149,7 @@ func panel(r: Rect2, col := Color(0.06, 0.1, 0.18, 0.85), border := Color("f7d78
 func _draw() -> void:
 	if game == null:
 		return
-	var size := get_viewport_rect().size
+	var size := get_viewport_rect().size / scale.x  # 세로 화면에서는 UI를 키워서 그린다
 	buttons.clear()
 	match game.state:
 		"title": draw_title(size)
@@ -184,16 +184,11 @@ func stat_icon(kind: String, c: Vector2, col: Color) -> void:
 func draw_hud(size: Vector2) -> void:
 	var run: Dictionary = game.run
 	var z: int = game.zone_of(game.player.position.y)
-	var top := 12.0
-	var box_h := 62.0
-	if not game.embedded_shell:
-		box_h = 104.0
-	rbox(Rect2(12, 12, 268, box_h), Color(0.04, 0.06, 0.12, 0.45), Color(1, 1, 1, 0.10), 12, 1)
-	if not game.embedded_shell:
-		shadow_text("%d" % game.best_height, Vector2(26, 50), 30, Color("fff3d6"), BOLD)
-		var mw := BOLD.get_string_size("%d" % game.best_height, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
-		text("m", Vector2(30 + mw, 50), 16, Color("f7d78c"), BOLD)
-		top = 54.0
+	rbox(Rect2(12, 12, 268, 104), Color(0.04, 0.06, 0.12, 0.45), Color(1, 1, 1, 0.10), 12, 1)
+	shadow_text("%d" % game.best_height, Vector2(26, 50), 30, Color("fff3d6"), BOLD)
+	var mw := BOLD.get_string_size("%d" % game.best_height, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
+	text("m", Vector2(30 + mw, 50), 16, Color("f7d78c"), BOLD)
+	var top := 54.0
 	var zc := Color(game.Story.ZONES[z].edge)
 	draw_circle(Vector2(30, top + 13), 4, zc)
 	shadow_text(game.Story.ZONES[z].name, Vector2(40, top + 18), 14, Color("dfeaf2"), BOLD)
@@ -206,7 +201,8 @@ func draw_hud(size: Vector2) -> void:
 		text(st[1], Vector2(sx + 15, sy), 13, Color("eef2f8"), FONT)
 		sx += 20 + FONT.get_string_size(st[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 14
 	# 오른쪽 진행 막대 (구역별 색)
-	var bar := Rect2(size.x - 24, 24, 6, size.y - 48)
+	var bar_top := 74.0 if game.embedded_shell else 24.0
+	var bar := Rect2(size.x - 24, bar_top, 6, size.y - bar_top - 24)
 	rbox(bar.grow(3), Color(0, 0, 0, 0.35), Color(0, 0, 0, 0), 6)
 	var total: float = 500.0 - game.PLATFORMS[-1].position.y
 	for k in game.COURSE_TIERS:
@@ -237,7 +233,8 @@ func draw_hud(size: Vector2) -> void:
 	if game.banner_t > 0:
 		var a := clampf(game.banner_t, 0, 1) * clampf((3.0 - game.banner_t) * 3, 0, 1)
 		var slide := (1.0 - clampf((3.0 - game.banner_t) * 3, 0, 1)) * -12.0
-		var r := Rect2(size.x / 2 - 230, 74 + slide, 460, 58)
+		var banner_y := 74.0 if size.x > 760 else 128.0
+		var r := Rect2(size.x / 2 - 230, banner_y + slide, 460, 58)
 		var mid := r.get_center()
 		draw_polygon(PackedVector2Array([Vector2(r.position.x, r.position.y), Vector2(mid.x, r.position.y), Vector2(mid.x, r.end.y), Vector2(r.position.x, r.end.y)]),
 			PackedColorArray([Color(0.04, 0.06, 0.12, 0), Color(0.04, 0.06, 0.12, 0.72 * a), Color(0.04, 0.06, 0.12, 0.72 * a), Color(0.04, 0.06, 0.12, 0)]))

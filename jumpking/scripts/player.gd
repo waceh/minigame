@@ -21,6 +21,7 @@ var particles: Array[Dictionary] = []
 var shadow_dist := -1.0
 var blink_t := 2.0
 var fall_speed := 0.0
+var stun := 0.0  # 크게 떨어진 뒤 엎어져 있는 시간
 
 func _ready() -> void:
 	var shape := RectangleShape2D.new()
@@ -36,7 +37,14 @@ func _physics_process(delta: float) -> void:
 	impact_ring = move_toward(impact_ring, 0.0, delta * 2.2)
 	update_particles(delta)
 	var direction := Input.get_axis("move_left", "move_right")
-	if is_on_floor():
+	if stun > 0.0:
+		stun = maxf(0.0, stun - delta)
+		direction = 0.0
+		charging = false
+		charge_time = 0.0
+	if is_on_floor() and stun > 0.0:
+		velocity.x = 0.0
+	elif is_on_floor():
 		if Input.is_action_just_pressed("jump"):
 			charging = true
 			charge_time = 0.0
@@ -136,6 +144,9 @@ func _draw() -> void:
 		var particle_color: Color = particle["color"]
 		particle_color.a = minf(1.0, float(particle["life"]) * 2.2)
 		draw_circle(to_local(Vector2(particle["position"])), float(particle["radius"]), particle_color)
+	if stun > 0.0 and is_on_floor():
+		draw_splat()
+		return
 	var charge_ratio: float = charge_time / JumpMath.MAX_CHARGE
 	var compression := 6.0 * charge_ratio
 	# 그림자
@@ -240,3 +251,52 @@ func _draw() -> void:
 		draw_circle(foot + Vector2(0, -1), 3.5, cream)
 	# 볼 홍조
 	draw_circle(Vector2(face_x + facing * 9, head_y + 1), 1.8, Color(1, 0.55, 0.55, 0.35))
+
+# 크게 떨어진 뒤: 납작 엎어진 콩이와 머리 위를 도는 별
+func draw_splat() -> void:
+	var fur := Color("d99052")
+	var cream := Color("fff0d6")
+	var outline := Color("70452e")
+	var eyes := Color("211c1b")
+	var k := clampf(stun / 0.85, 0.0, 1.0)
+	var flat := 0.55 + 0.45 * (1.0 - k)  # 일어나면서 점점 둥글어짐
+	var by := 15.0 - 9.0 * flat
+	draw_colored_polygon(_ell(Vector2(0, 15), 18, 3), Color(0, 0, 0, 0.25))
+	# 꼬리 (축 늘어짐)
+	draw_colored_polygon(_ell(Vector2(-facing * 17, 12), 8, 4), outline)
+	draw_colored_polygon(_ell(Vector2(-facing * 17, 11.5), 7, 3.2), fur)
+	draw_colored_polygon(_ell(Vector2(-facing * 22, 11.5), 3, 2.4), cream)
+	# 몸
+	draw_colored_polygon(_ell(Vector2(-facing * 3, by + 2), 14, 7 * flat + 1), outline)
+	draw_colored_polygon(_ell(Vector2(-facing * 3, by + 1.5), 13, 6 * flat + 1), fur)
+	# 머리 (땅에 얼굴 박음)
+	var hp := Vector2(facing * 10, by + 1)
+	draw_colored_polygon(_ell(hp, 11, 8 * flat + 1), outline)
+	draw_colored_polygon(_ell(hp, 10, 7 * flat + 1), fur)
+	for side in [-1.0, 1.0]:
+		var e := hp + Vector2(side * 6, -5 * flat)
+		draw_colored_polygon(PackedVector2Array([e, e + Vector2(side * 7, -4 * flat - 2), e + Vector2(side * 2, 3)]), outline)
+	# 꼭 감은 눈 (> <)
+	var eye := hp + Vector2(facing * 3, -1)
+	draw_line(eye + Vector2(-2, -1.5), eye + Vector2(0, 0), eyes, 1.4)
+	draw_line(eye + Vector2(0, 0), eye + Vector2(-2, 1.5), eyes, 1.4)
+	draw_circle(hp + Vector2(facing * 9, 2), 1.6, eyes)
+	# 다리 (뻗음)
+	for side in [-1.0, 1.0]:
+		draw_circle(Vector2(-facing * 3 + side * 9, 14), 3.2, outline)
+		draw_circle(Vector2(-facing * 3 + side * 9, 13.5), 2.6, cream)
+	# 도는 별
+	for i in 3:
+		var a := effect_time * 5.0 + i * TAU / 3.0
+		var c := hp + Vector2(cos(a) * 13, -14 + sin(a) * 4)
+		var pts := PackedVector2Array()
+		for j in 10:
+			pts.append(c + Vector2.from_angle(-PI / 2 + j * TAU / 10) * (3.6 if j % 2 == 0 else 1.5))
+		draw_colored_polygon(pts, Color(1, 0.88, 0.4, 0.95 if sin(a) > -0.3 else 0.5))
+
+func _ell(c: Vector2, rx: float, ry: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for i in 16:
+		var a := TAU * i / 16.0
+		pts.append(c + Vector2(cos(a) * rx, sin(a) * ry))
+	return pts

@@ -213,6 +213,7 @@
             resume.textContent = started ? '계속하기' : '게임 시작';
             status.textContent = '';
             send({ type: 'pause', paused: menu.open || document.hidden });
+            if (!started && !document.hidden) closeMenu();
         } else if (event.data.type === 'jumpking-mode') {
             gameState = event.data.state;
             gameMode = event.data.mode;
@@ -221,7 +222,6 @@
         } else if (event.data.type === 'jumpking-menu') {
             openMenu();
         } else if (event.data.type === 'jumpking-state') {
-            document.getElementById('heightDisplay').textContent = `${Math.max(0, Number(event.data.height) || 0)} m`;
             const percent = Math.round(Math.max(0, Math.min(1, Number(event.data.charge) || 0)) * 100);
             fill.style.transform = `scaleX(${percent / 100})`;
             meter.setAttribute('aria-valuenow', String(percent));
@@ -260,7 +260,8 @@
     document.addEventListener('fullscreenchange', () => {
         const expanded = Boolean(document.fullscreenElement);
         fullscreen.setAttribute('aria-label', expanded ? '전체 화면 종료' : '전체 화면');
-        fullscreen.textContent = expanded ? '⛶ 축소' : '⛶ 화면';
+        fullscreen.classList.toggle('expanded', expanded);
+        fullscreen.title = expanded ? '전체 화면 종료' : '전체 화면';
         if (!expanded) screen.orientation?.unlock?.();
         clearInput();
     });

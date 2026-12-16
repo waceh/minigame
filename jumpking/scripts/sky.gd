@@ -37,7 +37,8 @@ vec3 pick(int which, float a) {
 
 void fragment() {
 	vec2 uv = UV;
-	vec2 p = vec2(uv.x * aspect, uv.y);
+	// 가로폭 기준 좌표(16:9 화면에서 y 0~1). 세로 화면에서도 해·별 크기가 일정하다
+	vec2 p = vec2(uv.x * 1.7778, uv.y * 1.7778 / aspect);
 	float t = TIME;
 	// 3단 그라데이션
 	float h = uv.y;
@@ -79,18 +80,20 @@ void fragment() {
 		}
 	}
 	// 해·달
-	vec2 sun_pos = vec2(aspect * 0.78, 0.22);
+	vec2 sun_pos = vec2(1.7778 * 0.78, 0.22);
 	vec3 sun_col = vec3(1.0, 0.95, 0.80);
 	float sun_size = 0.05;
-	sun_pos = mix(sun_pos, vec2(aspect * 0.24, 0.80), w(1.0));      // 성벽: 지는 해
+	sun_pos = mix(sun_pos, vec2(1.7778 * 0.24, 0.80), w(1.0));      // 성벽: 지는 해
 	sun_col = mix(sun_col, vec3(1.0, 0.62, 0.30), w(1.0));
 	sun_size = mix(sun_size, 0.11, w(1.0));
-	sun_pos = mix(sun_pos, vec2(aspect * 0.80, 0.16), w(2.0));
-	sun_pos = mix(sun_pos, vec2(aspect * 0.80, 0.24), clamp(alt - 2.0, 0.0, 2.0) / 2.0); // 달
+	sun_pos = mix(sun_pos, vec2(1.7778 * 0.80, 0.16), w(2.0));
+	sun_pos = mix(sun_pos, vec2(1.7778 * 0.80, 0.24), clamp(alt - 2.0, 0.0, 2.0) / 2.0); // 달
 	sun_col = mix(sun_col, vec3(0.85, 0.92, 1.0), clamp(alt - 2.3, 0.0, 1.0));
 	float d = length(p - sun_pos);
 	float disc = smoothstep(sun_size, sun_size - 0.006, d);
-	col = mix(col, sun_col, disc);
+	vec3 disc_col = mix(sun_col, vec3(1.0), smoothstep(sun_size, 0.0, d) * 0.6);
+	col = mix(col, disc_col, disc);
+	col += sun_col * smoothstep(sun_size + 0.012, sun_size, d) * (1.0 - disc) * 0.35;
 	col += sun_col * (exp(-d * 7.0) * 0.35 + exp(-d * 2.2) * 0.12) * (1.0 - neb * 0.3);
 	// 달의 바다 무늬
 	float moon = clamp(alt - 2.3, 0.0, 1.0) * disc;

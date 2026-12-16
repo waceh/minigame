@@ -27,9 +27,12 @@ func _ready() -> void:
 			add_child(l)
 			layers.append(l)
 
-func update_view(cam: Vector2, alt: float) -> void:
+func update_view(cam: Vector2, alt: float, view_h := 540.0) -> void:
+	# 1구역(마을) 배경은 땅에 붙어 있어야 하므로, 화면이 세로로 길면 그만큼 내려 준다
+	var cy0 := 540.0 - maxf(540.0, view_h) * 0.5
 	for l: Layer in layers:
-		l.position = Vector2(0, cam.y * (1.0 - l.factor))
+		var extra := (1.0 - l.factor) * (270.0 - cy0) if l.zone == 0 else 0.0
+		l.position = Vector2(0, cam.y * (1.0 - l.factor) + extra)
 		var wgt := clampf(1.0 - absf(alt - l.zone) * 1.7, 0.0, 1.0)
 		l.modulate.a = wgt * (0.62 if l.factor == MID else 0.9)
 		l.visible = wgt > 0.0
@@ -46,7 +49,7 @@ func ridge(c: CanvasItem, base_y: float, height: float, rough: float, seed_: int
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_
 	var pts := PackedVector2Array()
-	pts.append(Vector2(-40, base_y + 400))
+	pts.append(Vector2(-40, base_y + 2400))
 	var x := -40.0
 	var h := height * rng.randf_range(0.5, 1.0)
 	var top := PackedVector2Array()
@@ -56,7 +59,7 @@ func ridge(c: CanvasItem, base_y: float, height: float, rough: float, seed_: int
 		pts.append(Vector2(x, y))
 		top.append(Vector2(x, y))
 		x += step * rng.randf_range(0.6, 1.4)
-	pts.append(Vector2(1000, base_y + 400))
+	pts.append(Vector2(1000, base_y + 2400))
 	c.draw_colored_polygon(pts, col)
 	return top
 
@@ -122,6 +125,7 @@ func paint_0_mid(l: Layer) -> void:
 		while x < 990.0:
 			pine(l, Vector2(x, base + row * 22.0), rng.randf_range(70, 140) - row * 10.0, col)
 			x += rng.randf_range(18, 36)
+	l.draw_rect(Rect2(-40, base + 20, 1040, 2400), Color("244a3c"))
 	gradient_band(l, base - 40.0, base + 60.0, Color(0.8, 0.92, 0.88, 0.0), Color(0.8, 0.92, 0.88, 0.45))
 
 # ───────── 2구역: 잊힌 성벽 (해 질 녘) ─────────
