@@ -3,6 +3,18 @@ const Fighter = preload("res://scripts/fighter.gd")
 const Arena = preload("res://scripts/arena.gd")
 const V = preload("res://scripts/visuals.gd")
 const BASE_FONT = preload("res://font.ttf")
+const Story = preload("res://scripts/story.gd")
+const SFX = preload("res://scripts/sfx.gd")
+const StoryUI = preload("res://scripts/story_ui.gd")
+const SAVE_PATH := "user://fighter_save.json"
+var sfx: Node
+var story_ui: Control
+var save := {}
+var story_mode := false
+var story_stage := 0
+var stats := {"max_combo": 0, "specials": 0}
+var meters: Array[ProgressBar] = []
+var meter_ready := [false, false]
 var FONT: FontVariation = make_font()
 var fighters: Array = []
 var camera: Camera3D
@@ -41,15 +53,14 @@ var hit_sound: AudioStreamWAV
 var block_sound: AudioStreamWAV
 var touch_visible := false
 const KEYS = [
-	{"left": KEY_A, "right": KEY_D, "up": KEY_W, "down": KEY_S, "guard": KEY_L, "punch": KEY_J, "kick": KEY_K, "launch": KEY_U, "heavy": KEY_I},
-	{"left": KEY_LEFT, "right": KEY_RIGHT, "up": KEY_UP, "down": KEY_DOWN, "guard": KEY_3, "punch": KEY_1, "kick": KEY_2, "launch": KEY_4, "heavy": KEY_5}
+	{"left": KEY_A, "right": KEY_D, "up": KEY_W, "down": KEY_S, "guard": KEY_L, "punch": KEY_J, "kick": KEY_K, "launch": KEY_U, "heavy": KEY_I, "special": KEY_O},
+	{"left": KEY_LEFT, "right": KEY_RIGHT, "up": KEY_UP, "down": KEY_DOWN, "guard": KEY_3, "punch": KEY_1, "kick": KEY_2, "launch": KEY_4, "heavy": KEY_5, "special": KEY_6}
 ]
 
 func make_font() -> FontVariation:
 	var font := FontVariation.new()
 	font.base_font = BASE_FONT
-	font.variation_embolden = 0.4
-	font.variation_opentype = {"wght": 650.0}
+	font.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 700}
 	return font
 
 func _ready() -> void:
@@ -76,6 +87,11 @@ func _ready() -> void:
 	camera.position = Vector3(0.7, 6.3, 12.8)
 	add_child(camera)
 	camera.look_at(Vector3(0, 1.2, 0))
+	sfx = SFX.new()
+	add_child(sfx)
+	load_save()
+	sfx.muted = not save.sound
+	sfx.music_on = save.music
 	audio_player = AudioStreamPlayer.new()
 	add_child(audio_player)
 	hit_sound = make_sound(false)
@@ -84,6 +100,7 @@ func _ready() -> void:
 	get_window().focus_exited.connect(_focus_lost)
 	get_viewport().size_changed.connect(layout_ui)
 	layout_ui()
+	go_title()
 
 func make_sound(blocked: bool) -> AudioStreamWAV:
 	var wav := AudioStreamWAV.new()
@@ -189,7 +206,16 @@ func build_ui() -> void:
 			bar.fill_mode = ProgressBar.FILL_END_TO_BEGIN
 		ui.add_child(bar)
 		health.append(bar)
-		var name_label := label_at(ui, "01 / RYU   ·   청린" if i == 0 else "적월   ·   KAI / 02", 18)
+		var mbar := ProgressBar.new()
+		mbar.show_percentage = false
+		mbar.max_value = 100
+		mbar.add_theme_stylebox_override("background", style(Color("1a2624"), Color.TRANSPARENT, 2))
+		mbar.add_theme_stylebox_override("fill", style(Color("f3d88f"), Color.TRANSPARENT, 2))
+		if i == 1:
+			mbar.fill_mode = ProgressBar.FILL_END_TO_BEGIN
+		ui.add_child(mbar)
+		meters.append(mbar)
+		var name_label := label_at(ui, "청린" if i == 0 else "적월", 18)
 		name_label.name = "Name" + str(i)
 		var wins := label_at(ui, "○  ○", 21, Color("d2f4b0"))
 		win_labels.append(wins)
@@ -212,9 +238,9 @@ func build_ui() -> void:
 	ui.add_child(footer_card)
 	var engine_label := label_at(ui, "FOREST CLASH  /  숲속 무투장", 10, Color("d3dfc5"))
 	engine_label.name = "EngineLabel"
-	var help := label_at(ui, "WASD 이동·횡이동    J 펀치    K 킥    U 띄우기    I 강킥    L 가드", 13, Color("f2f0d0"))
+	var help := label_at(ui, "WASD 이동    J 펀치  K 킥  U 띄우기  I 강킥  L 가드  O 필살(기 가득)", 13, Color("f2f0d0"))
 	help.name = "Help"
-	var help2 := label_at(ui, "2P  방향키 이동    1 펀치 / 2 킥 / 4 띄우기 / 5 강킥 / 3 가드", 11, Color("d0ddbb"))
+	var help2 := label_at(ui, "2P  방향키 이동    1 펀치 / 2 킥 / 4 띄우기 / 5 강킥 / 3 가드 / 6 필살", 11, Color("d0ddbb"))
 	help2.name = "Help2"
 	callout = label_at(ui, "", 64, Color("d5f4bc"))
 	callout.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -232,7 +258,7 @@ func build_ui() -> void:
 	title_label = label_at(menu, "FOREST\nCLASH", 62)
 	title_label.position = Vector2(28, 50)
 	title_label.add_theme_constant_override("line_spacing", -15)
-	description = label_at(menu, "청린 vs 적월\n거리를 읽고, 빈틈을 노려라.\n띄우기 → 펀치 → 킥으로 공중 콤보!", 14, Color("d1dfc7"))
+	description = label_at(menu, "청린 vs 적월 · 자유 대전\n거리를 읽고, 빈틈을 노려라.\n띄우기 → 펀치 → 킥으로 공중 콤보!", 14, Color("d1dfc7"))
 	description.position = Vector2(32, 208)
 	var mode_label := label_at(menu, "대전 모드", 11, Color("b7ccad"))
 	mode_label.position = Vector2(32, 300)
@@ -265,12 +291,16 @@ func build_ui() -> void:
 	start_button.pressed.connect(start_match)
 	var note := label_at(menu, "2라운드 선승   /   60초   /   숲속 무투장", 11, Color("8ba5ae"))
 	note.position = Vector2(32, 462)
+	var back_button := button_at(menu, "← 표지로")
+	back_button.position = Vector2(270, 24)
+	back_button.size = Vector2(110, 30)
+	back_button.pressed.connect(go_title)
 	touch_root = Control.new()
 	touch_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	ui.add_child(touch_root)
 	touch_visible = DisplayServer.is_touchscreen_available()
 	touch_root.visible = false
-	for info in [["↑", "up", Vector2(55, 0)], ["←", "left", Vector2(0, 55)], ["↓", "down", Vector2(55, 55)], ["→", "right", Vector2(110, 55)], ["띄우기", "launch", Vector2(0, 0)], ["강킥", "heavy", Vector2(60, 0)], ["펀치", "punch", Vector2(0, 55)], ["킥", "kick", Vector2(60, 55)], ["가드", "guard", Vector2(120, 55)]]:
+	for info in [["↑", "up", Vector2(55, 0)], ["←", "left", Vector2(0, 55)], ["↓", "down", Vector2(55, 55)], ["→", "right", Vector2(110, 55)], ["띄우기", "launch", Vector2(0, 0)], ["강킥", "heavy", Vector2(60, 0)], ["펀치", "punch", Vector2(0, 55)], ["킥", "kick", Vector2(60, 55)], ["가드", "guard", Vector2(120, 55)], ["필살", "special", Vector2(120, 0)]]:
 		var button := button_at(touch_root, info[0])
 		button.size = Vector2(52, 50)
 		button.set_meta("action", info[1])
@@ -300,6 +330,9 @@ func layout_ui() -> void:
 		card.get_node("Portrait").position.x = 10 if i == 0 else card_width - 82
 		health[i].position = Vector2(x + (90 if i == 0 else 16), 70)
 		health[i].size = Vector2(bar_width, 16)
+		meters[i].position = Vector2(x + (90 if i == 0 else 16), 88)
+		meters[i].size = Vector2(bar_width * 0.6, 6)
+		if i == 1: meters[i].position.x += bar_width * 0.4
 		var name_label: Label = ui.get_node("Name" + str(i))
 		name_label.position = Vector2(x + (92 if i == 0 else 16), 32)
 		name_label.size = Vector2(bar_width, 28)
@@ -333,12 +366,129 @@ func layout_ui() -> void:
 		var offset: Vector2 = b.get_meta("offset")
 		var action: String = b.get_meta("action")
 		b.position = offset
-		if action in ["punch", "kick", "launch", "heavy", "guard"]:
+		if action in ["punch", "kick", "launch", "heavy", "guard", "special"]:
 			b.position.x += width - 240
+
+# ───────── 흐름 ─────────
+func load_save() -> void:
+	save = {"music": true, "sound": true, "stage": 0, "clears": 0, "wins": 0, "losses": 0, "max_combo": 0, "specials": 0, "seen_intro": false}
+	if FileAccess.file_exists(SAVE_PATH):
+		var parsed = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+		if parsed is Dictionary:
+			for k in parsed: save[k] = parsed[k]
+
+func write_save() -> void:
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f: f.store_string(JSON.stringify(save))
+
+func ensure_story_ui() -> void:
+	if story_ui: return
+	story_ui = StoryUI.new()
+	story_ui.game = self
+	story_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ui.get_parent().add_child(story_ui)
+
+func go_title() -> void:
+	ensure_story_ui()
+	state = "title"
+	story_mode = false
+	menu.hide()
+	touch_root.hide()
+	callout.text = ""
+	combo_label.text = ""
+	sfx.music("title")
+
+func open_free() -> void:
+	state = "menu"
+	story_mode = false
+	title_label.text = "FOREST\nCLASH"
+	start_button.text = "대전 시작     ↗"
+	menu.show()
+
+func open_records() -> void:
+	state = "records"
+
+func open_story() -> void:
+	story_mode = true
+	story_stage = mini(int(save.stage), Story.OPPONENTS.size() - 1)
+	state = "ladder"
+	menu.hide()
+	touch_root.hide()
+	sfx.music("title")
+
+func challenge(i: int) -> void:
+	story_stage = i
+	var lines: Array = Story.OPPONENTS[i].before
+	if not save.seen_intro:
+		save.seen_intro = true
+		write_save()
+		lines = Story.INTRO + lines
+	story_ui.show_dialog(lines, start_story_match)
+
+func start_story_match() -> void:
+	var o: Dictionary = Story.OPPONENTS[story_stage]
+	story_mode = true
+	match_mode = 0
+	difficulty = int(o.ai)
+	apply_opponent(o)
+	round_number = 1
+	for f in fighters:
+		f.wins = 0
+	menu.hide()
+	stats = {"max_combo": 0, "specials": 0}
+	sfx.music("boss" if story_stage == Story.OPPONENTS.size() - 1 else "fight")
+	begin_round()
+
+func apply_opponent(o: Dictionary) -> void:
+	var f = fighters[1]
+	f.max_hp = float(o.get("hp", 100.0))
+	f.power = float(o.get("power", 1.0))
+	f.speed = float(o.get("speed", 1.0))
+	f.sprite_row = int(o.get("row", 1))
+	f.sprite.modulate = Color(o.get("tint", "ffffff"))
+	f.rig.scale = Vector3.ONE * float(o.get("scale", 1.0))
+	health[1].max_value = f.max_hp
+	ui.get_node("Name1").text = String(o.get("name", "적월"))
+
+func after_story_match() -> void:
+	var won: bool = fighters[0].wins >= 2
+	if not won:
+		start_story_match()
+		return
+	var o: Dictionary = Story.OPPONENTS[story_stage]
+	save.stage = maxi(int(save.stage), story_stage + 1)
+	write_save()
+	if story_stage == Story.OPPONENTS.size() - 1:
+		save.clears = int(save.clears) + 1
+		write_save()
+		sfx.music("ending")
+		story_ui.show_dialog(o.win + Story.ENDING, show_ending)
+	else:
+		story_ui.show_dialog(o.win, open_story)
+
+func show_ending() -> void:
+	state = "ending"
+
+func toggle_music() -> void:
+	save.music = not save.music
+	sfx.set_music_enabled(save.music)
+	write_save()
+
+func toggle_sound() -> void:
+	save.sound = not save.sound
+	sfx.muted = not save.sound
+	write_save()
+
+func fighter_name(i: int) -> String:
+	return String(ui.get_node("Name" + str(i)).text)
 
 func start_match() -> void:
 	match_mode = mode_select.selected
 	difficulty = difficulty_select.selected
+	story_mode = false
+	apply_opponent({})
+	stats = {"max_combo": 0, "specials": 0}
+	sfx.music("fight")
 	round_number = 1
 	for f in fighters:
 		f.wins = 0
@@ -358,10 +508,20 @@ func begin_round() -> void:
 	combo_label.text = ""
 	touch_root.visible = touch_visible
 	pause_button.text = "일시정지  ESC"
+	for f in fighters:
+		f.meter = 0.0 if round_number == 1 else f.meter
+	meter_ready = [false, false]
+	sfx.play("round")
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey and event.pressed and not event.echo:
-		if event.physical_keycode == KEY_ESCAPE:
+		if story_ui and story_ui.active():
+			story_ui.on_key(event.physical_keycode)
+			get_viewport().set_input_as_handled()
+			return
+		if event.physical_keycode == KEY_ESCAPE and state == "menu":
+			go_title()
+		elif event.physical_keycode == KEY_ESCAPE:
 			toggle_pause()
 		elif state == "fight":
 			for i in range(2 if match_mode == 1 else 1):
@@ -383,7 +543,7 @@ func control_fighter(index: int, dt: float) -> void:
 		return
 	var movement := Vector3(float(held(index, "right")) - float(held(index, "left")), 0, float(held(index, "down")) - float(held(index, "up")))
 	f.moving = movement.length() > 0
-	f.position += movement.limit_length(1) * (1.2 if f.guard else 3.6) * dt
+	f.position += movement.limit_length(1) * (1.2 if f.guard else 3.6) * f.speed * dt
 
 func control_ai(dt: float) -> void:
 	var f = fighters[1]
@@ -397,20 +557,26 @@ func control_ai(dt: float) -> void:
 	if p.move != "" and distance < 2.9 and difficulty > 0 and ai_wait < 0.2:
 		f.guard = true
 		return
+	if f.meter >= 100.0 and distance < 3.1 and ai_wait <= 0.3:
+		f.attack("special")
+		ai_wait = 0.6
+		return
 	if distance > 1.8:
-		f.position.x += signf(p.position.x - f.position.x) * (1.8 if difficulty == 0 else 2.8) * dt
+		f.position.x += signf(p.position.x - f.position.x) * (1.8 if difficulty == 0 else 2.8) * f.speed * dt
 		f.moving = true
 	if absf(f.position.z - p.position.z) > 0.15:
 		f.position.z += signf(p.position.z - f.position.z) * 2 * dt
 		f.moving = true
 	if ai_wait <= 0:
 		ai_wait = randf_range(0.7, 1.3) if difficulty == 0 else randf_range(0.18, 0.55) if difficulty == 2 else randf_range(0.35, 0.85)
+		if story_mode:
+			ai_wait *= lerpf(1.3, 0.7, float(Story.OPPONENTS[story_stage].aggro))
 		if distance < 2.7:
 			var choices := ["kick", "heavy"] if distance > 2.1 else ["punch", "punch", "kick", "launch", "heavy"]
 			f.attack(choices.pick_random())
 
 func toggle_pause() -> void:
-	if state in ["menu", "over"]:
+	if state in ["menu", "over", "title", "ladder", "dialog", "story_result", "ending", "records"]:
 		return
 	if state == "paused":
 		state = previous_state
@@ -440,7 +606,9 @@ func _physics_process(dt: float) -> void:
 		shadows[i].scale.x = 1 / (1 + f.position.y * 0.2)
 	update_camera(dt)
 	update_effects(dt)
-	if state in ["menu", "over"]:
+	if story_ui:
+		ui.visible = not story_ui.active() or state == "dialog"
+	if state in ["menu", "over", "title", "ladder", "dialog", "story_result", "ending", "records"]:
 		return
 	if state == "intro":
 		phase_time -= dt
@@ -451,11 +619,21 @@ func _physics_process(dt: float) -> void:
 	elif state == "end":
 		phase_time -= dt
 		if phase_time <= 0:
-			if fighters[0].wins >= 2 or fighters[1].wins >= 2:
+			if (fighters[0].wins >= 2 or fighters[1].wins >= 2) and story_mode:
+				var won: bool = fighters[0].wins >= 2
+				save.wins = int(save.wins) + (1 if won else 0)
+				save.losses = int(save.losses) + (0 if won else 1)
+				write_save()
+				sfx.play("win" if won else "ko")
+				state = "story_result"
+				callout.text = ""
+				touch_root.hide()
+			elif fighters[0].wins >= 2 or fighters[1].wins >= 2:
 				state = "over"
+				sfx.play("win")
 				menu.show()
 				callout.text = ""
-				title_label.text = "RYU\nWINS" if fighters[0].wins >= 2 else "KAI\nWINS"
+				title_label.text = ("%s\n승리" % fighter_name(0)) if fighters[0].wins >= 2 else ("%s\n승리" % fighter_name(1))
 				description.text = "대전 종료 / %d : %d\n가드로 빈틈을 만들고 반격하세요.\n모드를 바꿔 다시 도전할 수 있습니다." % [fighters[0].wins, fighters[1].wins]
 				start_button.text = "다시 대전     ↗"
 				touch_root.hide()
@@ -505,11 +683,18 @@ func end_round() -> void:
 		return
 	var winner := 0 if fighters[0].hp > fighters[1].hp else 1
 	fighters[winner].wins += 1
-	callout.text = ("TIME UP / " if round_time <= 0 else "K.O. / ") + ("RYU" if winner == 0 else "KAI")
+	callout.text = ("TIME UP / " if round_time <= 0 else "K.O. / ") + fighter_name(winner)
+	sfx.play("ko")
 
 func update_hud() -> void:
 	for i in range(2):
 		health[i].value = fighters[i].hp
+		meters[i].value = fighters[i].meter
+		var ready: bool = fighters[i].meter >= 100.0
+		meters[i].modulate = Color(1.6, 1.6, 1.2) if ready and int(elapsed * 6) % 2 == 0 else Color.WHITE
+		if ready and not meter_ready[i]:
+			sfx.play("meter")
+		meter_ready[i] = ready
 		win_labels[i].text = ("●" if fighters[i].wins > 0 else "○") + "  " + ("●" if fighters[i].wins > 1 else "○")
 	timer_label.text = "%02d" % ceili(round_time)
 	round_label.text = "ROUND %02d" % round_number
@@ -520,7 +705,7 @@ func update_camera(dt: float) -> void:
 	var distance: float = absf(fighters[0].position.x - fighters[1].position.x)
 	var portrait: float = maxf(1, 1.65 / get_viewport().get_visible_rect().size.aspect())
 	var target := Vector3(center.x * 0.35, 5.5, maxf(10.2, distance * 1.1 + 4.5) * portrait)
-	if state in ["menu", "over"]:
+	if state in ["menu", "over", "title", "ladder", "dialog", "story_result", "ending", "records"]:
 		target = Vector3(3.6, 6.3, 12.0) * Vector3(portrait, 1, portrait)
 		center.x = -0.8
 	camera.position = camera.position.lerp(target, minf(dt * 3, 1))
@@ -537,11 +722,21 @@ func impact(result: Dictionary, attacker: int) -> void:
 	var blocked: bool = result.blocked
 	shake = 0.025 if blocked else 0.10
 	freeze_time = 0.025 if blocked else 0.055
-	audio_player.stream = block_sound if blocked else hit_sound
-	audio_player.play()
+	sfx.play("block" if blocked else "hit", randf_range(0.9, 1.1))
+	var was_special: bool = fighters[attacker].move == "special"
+	if was_special:
+		sfx.play("special")
+		shake = 0.2
+		freeze_time = 0.12
 	if not blocked:
 		combo_display_time = 1.3
-		combo_label.text = ("RYU" if attacker == 0 else "KAI") + " / %d HIT\n%d DAMAGE" % [result.combo, int(result.damage)]
+		combo_label.text = fighter_name(attacker) + " / %d HIT\n%d DAMAGE" % [result.combo, int(result.damage)]
+		if attacker == 0:
+			stats.max_combo = maxi(int(stats.max_combo), int(result.combo))
+			save.max_combo = maxi(int(save.max_combo), int(result.combo))
+			if was_special:
+				stats.specials = int(stats.specials) + 1
+				save.specials = int(save.specials) + 1
 	var mat := V.material(Color("9cdbff") if blocked else Color("e2ffb2"), 0, 0.3, 4)
 	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	for i in range(18):

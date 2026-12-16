@@ -82,13 +82,16 @@ func bake(root: Node3D) -> void:
 	var mat:=StandardMaterial3D.new();mat.vertex_color_use_as_albedo=true;mat.vertex_color_is_srgb=false;mat.roughness=.82
 	V.mesh(root,st.commit(),Vector3.ZERO,mat)
 
-func setup(side: int, number: int, spawn: Vector3) -> void:
+func setup(side: int, number: int, spawn: Vector3, kit: Dictionary = {}) -> void:
 	team=side;shirt_number=number;goalkeeper=number==1;home=spawn;position=spawn
 	heading=Vector3.RIGHT if team==0 else Vector3.LEFT
 	var shirt:=Color("147ed0") if side==0 else Color("e54b48")
+	if kit.has("shirt"):shirt=Color(kit.shirt)
 	if goalkeeper:shirt=Color("f0b72e") if side==0 else Color("6bb66b")
 	shirt_mat=V.material(shirt,0,.88)
-	shorts_mat=V.material(Color("e4e9ef") if side==0 else Color("17243b"),0,.94)
+	var shorts:=Color("e4e9ef") if side==0 else Color("17243b")
+	if kit.has("shorts"):shorts=Color(kit.shorts)
+	shorts_mat=V.material(shorts,0,.94)
 	sock_mat=V.material(shirt.lightened(.1),0,.9)
 	var skins=[Color("dca17d"),Color("b77c55"),Color("e6b78e"),Color("88583e"),Color("c68d65")]
 	skin_mat=V.material(skins[(number+side*2)%skins.size()],0,.9)

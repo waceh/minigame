@@ -3,19 +3,19 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>스도쿠 · 미니게임</title>
-    <link rel="stylesheet" href="css/sudoku.css?v=5">
+    <title>숫자 도서관: 부엉이 사서의 스도쿠 여행</title>
+    <link rel="stylesheet" href="css/sudoku.css?v=6">
 </head>
 <body>
 <main class="sudoku-app">
     <header class="page-header">
-        <div><span class="eyebrow">NUMBER PUZZLE</span><h1>스도쿠</h1></div>
+        <div><span class="eyebrow">NUMBER LIBRARY</span><h1>숫자 도서관</h1></div>
         <p>아홉 개의 숫자, 하나의 깔끔한 해답.</p>
-        <a href="index.html">← 게임 목록</a>
+        <a href="index.html">← 게임 목록</a> <button id="open-cover" class="link-button" type="button">☰ 표지 · 이야기 여행</button>
     </header>
     <div class="game-layout">
         <section class="board-panel" aria-label="게임 보드">
-            <div class="stats"><span>시간 <strong id="timer">00:00</strong></span><span>채운 칸 <strong id="progress">0 / 81</strong></span></div>
+            <div class="stats"><span id="stage-label" class="stage-label"></span><span>시간 <strong id="timer">00:00</strong></span><span>채운 칸 <strong id="progress">0 / 81</strong></span></div>
             <div id="board" class="board" role="group" aria-label="스도쿠 보드. 방향키로 이동하고 숫자키로 입력하세요."></div>
             <p id="message" role="status" aria-live="polite">빈칸을 선택하고 숫자를 입력하세요.</p>
         </section>
@@ -51,9 +51,38 @@
         </aside>
     </div>
 </main>
+<section id="cover" class="overlay cover" aria-labelledby="cover-title">
+    <div class="cover-card">
+        <svg class="owl" viewBox="0 0 120 120" aria-hidden="true"><ellipse cx="60" cy="74" rx="40" ry="42" fill="#7a5a3c"/><ellipse cx="60" cy="86" rx="26" ry="26" fill="#e9d7b5"/><path d="M22 40 L34 18 L46 36 Z M98 40 L86 18 L74 36 Z" fill="#7a5a3c"/><circle cx="43" cy="56" r="16" fill="#fff"/><circle cx="77" cy="56" r="16" fill="#fff"/><circle cx="45" cy="57" r="7" fill="#23334e"/><circle cx="75" cy="57" r="7" fill="#23334e"/><circle cx="43" cy="56" r="17" fill="none" stroke="#f2c46d" stroke-width="3"/><circle cx="77" cy="56" r="17" fill="none" stroke="#f2c46d" stroke-width="3"/><line x1="60" y1="56" x2="60" y2="56" stroke="#f2c46d"/><path d="M60 64 L54 72 L66 72 Z" fill="#f2a03d"/><path d="M42 98 q6 6 12 0 M66 98 q6 6 12 0" stroke="#b08a5c" stroke-width="3" fill="none"/></svg>
+        <span class="eyebrow">A SUDOKU STORY</span>
+        <h2 id="cover-title">숫자 도서관</h2>
+        <p class="cover-sub">부엉이 사서의 스도쿠 여행</p>
+        <div class="cover-buttons">
+            <button id="cover-continue" class="primary" type="button">이어서 풀기</button>
+            <button id="cover-journey" class="primary" type="button">📖 이야기 여행 <small id="cover-stars"></small></button>
+            <button id="cover-practice" type="button">자유 연습 (힌트 사용 가능)</button>
+            <button id="cover-online" type="button">기록 경쟁 (온라인 순위)</button>
+        </div>
+        <a href="index.html">← 게임 목록</a>
+    </div>
+</section>
+<section id="journey" class="overlay" aria-labelledby="journey-title">
+    <div class="journey-card">
+        <div class="journey-head"><h2 id="journey-title">이야기 여행 · 숫자 도서관</h2><span id="journey-stars" class="badge"></span><button id="journey-close" type="button">← 표지</button></div>
+        <p class="ranking-help">서가를 하나씩 정리하세요. ★ 완료 · ★ 힌트·오답 확인 없이 · ★ 목표 시간 안에</p>
+        <div id="journey-stages" class="journey-stages"></div>
+    </div>
+</section>
+<section id="story" class="overlay story" aria-labelledby="story-title" role="dialog">
+    <div class="story-card">
+        <svg class="owl" viewBox="0 0 120 120" aria-hidden="true"><ellipse cx="60" cy="74" rx="40" ry="42" fill="#7a5a3c"/><ellipse cx="60" cy="86" rx="26" ry="26" fill="#e9d7b5"/><path d="M22 40 L34 18 L46 36 Z M98 40 L86 18 L74 36 Z" fill="#7a5a3c"/><circle cx="43" cy="56" r="16" fill="#fff"/><circle cx="77" cy="56" r="16" fill="#fff"/><circle cx="45" cy="57" r="7" fill="#23334e"/><circle cx="75" cy="57" r="7" fill="#23334e"/><circle cx="43" cy="56" r="17" fill="none" stroke="#f2c46d" stroke-width="3"/><circle cx="77" cy="56" r="17" fill="none" stroke="#f2c46d" stroke-width="3"/><line x1="60" y1="56" x2="60" y2="56" stroke="#f2c46d"/><path d="M60 64 L54 72 L66 72 Z" fill="#f2a03d"/><path d="M42 98 q6 6 12 0 M66 98 q6 6 12 0" stroke="#b08a5c" stroke-width="3" fill="none"/></svg>
+        <div><h2 id="story-title"></h2><p id="story-text"></p><p id="story-stars" class="story-stars"></p><button id="story-ok" class="primary" type="button">계속</button></div>
+    </div>
+</section>
 <script src="js/sudoku/engine.js?v=1"></script>
+<script src="js/sudoku/journey.js?v=1"></script>
 <script src="js/sudoku/online.js?v=1"></script>
 <script src="js/sudoku/session.js?v=1"></script>
-<script src="js/sudoku/main.js?v=6"></script>
+<script src="js/sudoku/main.js?v=7"></script>
 </body>
 </html>

@@ -9,6 +9,15 @@ const Minimap = preload("res://scripts/minimap.gd")
 const HUD_FRAME = preload("res://assets/hud-frame.png")
 const Selection = preload("res://scripts/selection.gd")
 const Battlefield = preload("res://scripts/battlefield.gd")
+const Campaign = preload("res://scripts/campaign.gd")
+const SFX = preload("res://scripts/sfx.gd")
+var sfx:Node
+var story_panel:Panel
+var story_title:Label
+var story_body:Label
+var story_time:=0.0
+var hit_cd:=0.0
+var gate_cd:=0.0
 var FONT:FontVariation=make_font()
 var battlefield
 var selected_slots:Array=[]
@@ -80,7 +89,10 @@ func _ready() -> void:
 		best=int(FileAccess.get_file_as_string("user://record_v1.txt"))
 	battlefield=Battlefield.new();battlefield.game=self;add_child(battlefield)
 	var selection:=Selection.new();selection.game=self;selection.z_index=10;add_child(selection)
+	sfx=SFX.new();add_child(sfx)
+	if persist and FileAccess.file_exists("user://tk_sound.txt"):sfx.muted=FileAccess.get_file_as_string("user://tk_sound.txt")=="off";sfx.music_on=not sfx.muted
 	build_ui()
+	sfx.music("title")
 	refresh()
 
 func slot_pos(index:int) -> Vector2:
@@ -101,7 +113,18 @@ func reset_game() -> void:
 	units.clear();enemies.clear();effects.clear();selected_slots.clear();selected=-1;gold=210;lives=30;wave=0;kills=0;upgrade=0;luck_level=0
 	cancel_order();spawn_left=0;spawn_timer=0;break_time=0;paused=false;speed=1;state="build";codex_open=false;codex.hide();headquarters.hide();overlay.hide()
 	announce("장수 6명 소환 → 드래그 부대 선택 → 우클릭 이동")
+	show_story(Campaign.CHAPTERS[0].title,Campaign.CHAPTERS[0].text)
+	sfx.music("battle")
 	refresh()
+func show_story(title:String, body:String, duration:=10.0) -> void:
+	if not story_panel:return
+	story_title.text=title;story_body.text=body;story_time=duration;story_panel.show()
+func toggle_sound() -> void:
+	sfx.muted=not sfx.muted;sfx.set_music_enabled(not sfx.muted)
+	announce("소리 "+("끔" if sfx.muted else "켬")+" [K]")
+	if persist:
+		var f:=FileAccess.open("user://tk_sound.txt",FileAccess.WRITE)
+		if f:f.store_string("off" if sfx.muted else "on")
 func summon_destination(slot:int) -> Vector2:
 	return SUMMON_POINT+Vector2((slot%6-2.5)*26,(slot/6-2.5)*26)
 func summon() -> bool:
@@ -118,6 +141,7 @@ func summon() -> bool:
 	units.append(summoned);selected=slot;selected_slots=[slot]
 	emit({"type":"summon","pos":SUMMON_POINT,"time":.65,"max":.65,"color":R.COLORS[R.data(id).faction]})
 	announce("%s · %s 합류! 조합 버튼에서 유일한 조합식 확인"%[R.RANKS[rank],R.data(id).name])
+	sfx.play("summon",1.0+rank*0.12)
 	refresh();return true
 func open_crafting() -> void:
 	if state not in ["build","battle"]:return
@@ -151,6 +175,7 @@ func consume_recipe(indices:Array, result_id:int, anchor_slot:int) -> bool:
 	if not selected_slots.has(anchor_slot):selected_slots.append(anchor_slot)
 	cancel_order();emit({"type":"summon","pos":point,"time":1.0,"max":1.0,"color":R.RANK_COLORS[product.rank]})
 	announce("보유 재료 %d명 조합 → %s %s · %s 위치에서 합류"%[indices.size(),R.RANKS[product.rank],R.data(result_id).name,original_name])
+	sfx.play("merge",1.0+product.rank*0.08)
 	refresh();return true
 func craft_recipe(index:int) -> bool:
 	if paused or state not in ["build","battle"] or index<0 or index>=recipes.size():return false
@@ -202,7 +227,10 @@ func start_wave() -> void:
 	if paused or state!="build":return
 	if units.is_empty():announce("먼저 장수를 소환하세요.");return
 	wave+=1;state="battle";spawn_left=12+wave*2;spawn_timer=.1;break_time=0
-	announce("제 %d진 · %s"%[wave,"적장 출현! 마지막 적장을 막아내세요." if wave%5==0 else "황건군이 진격합니다."])
+	var ch:=Campaign.chapter(wave)
+	announce("제 %d진 · %s"%[wave,"적장 %s 출현! 마지막 적장을 막아내세요."%ch.boss if wave%5==0 else "%s이(가) 진격합니다."%ch.enemy])
+	if wave%5==1 and wave>1:show_story(ch.title,ch.text)
+	sfx.play("boss" if wave%5==0 else "horn")
 	refresh()
 func spawn_enemy() -> void:
 	var boss:bool=wave%5==0 and spawn_left==1
@@ -256,7 +284,10 @@ func _process(dt:float) -> void:
 	if state in ["title","won","lost"] or paused:queue_redraw();return
 	step(dt*speed)
 func step(dt:float) -> void:
-	elapsed+=dt;notice_time=maxf(0,notice_time-dt)
+	elapsed+=dt;notice_time=maxf(0,notice_time-dt);hit_cd-=dt;gate_cd-=dt
+	if story_time>0:
+		story_time-=dt
+		if story_time<=0 and story_panel:story_panel.hide()
 	move_army(dt)
 	for effect in effects:effect.time-=dt
 	effects=effects.filter(func(e):return e.time>0)
@@ -274,8 +305,11 @@ func step(dt:float) -> void:
 			var e:Dictionary=enemies[i]
 			if e.hp<=0:
 				gold+=25 if e.boss else 4 if e.elite else 2;kills+=1;enemies.remove_at(i)
+				if e.boss:sfx.play("coin");announce("적장 %s 격파! 군자금 +25"%Campaign.chapter(wave).boss)
+				elif hit_cd<=0:sfx.play("hit",randf_range(.8,1.3));hit_cd=.07
 			elif e.distance>=PATH_LENGTH:
 				lives-=5 if e.boss else 1;enemies.remove_at(i)
+				if gate_cd<=0:sfx.play("gate");gate_cd=.3
 		if lives<=0:end_game(false)
 		elif spawn_left==0 and enemies.is_empty():
 			gold+=65+wave*5
@@ -292,7 +326,9 @@ func end_game(won:bool) -> void:
 		var save:=FileAccess.open("user://record_v1.txt",FileAccess.WRITE)
 		if save:save.store_string(str(best))
 	overlay_title.text="천하를 지켜냈다" if won else "방어선이 무너졌다"
-	overlay_body.text="%d / 30진   ·   처치 %d   ·   최고 기록 %d진\n\n%s"%[wave,kills,best,"난세는 끝났다. 이제 그대의 천하를 열어라." if won else "단일 조합표와 전군 훈련을 활용해 다시 도전하세요."]
+	overlay_body.text="%d / 30진   ·   처치 %d   ·   최고 기록 %d진\n\n%s"%[wave,kills,best,Campaign.EPILOGUE if won else "%s에서 청하성이 무너졌다.\n단일 조합표와 전군 훈련을 활용해 다시 도전하세요."%Campaign.chapter(wave).title]
+	if story_panel:story_panel.hide()
+	sfx.music("title");sfx.play("fanfare" if won else "lose")
 	overlay_button.text="다시 출전";overlay.show();refresh()
 func toggle_pause() -> void:
 	if state in ["build","battle"]:cancel_order();paused=not paused;refresh();queue_redraw()
@@ -469,6 +505,7 @@ func _unhandled_input(event:InputEvent) -> void:
 					refresh()
 				else:begin_attack_order()
 			KEY_H:command_hold()
+			KEY_K:toggle_sound()
 			KEY_S:command_stop()
 	if paused or state not in ["build","battle"]:return
 	if event is InputEventKey and event.pressed and event.physical_keycode==KEY_HOME:battlefield.focus=Vector3.ZERO;battlefield.zoom=24;battlefield.set_camera()
@@ -568,9 +605,13 @@ func build_ui() -> void:
 	codex=RecipeBook.new();codex.game=self;ui.add_child(codex);codex.hide()
 	headquarters=Headquarters.new();headquarters.game=self;ui.add_child(headquarters);headquarters.hide()
 	overlay=panel_at(ui,Rect2(280,225,720,365))
-	overlay_title=label_at(overlay,"난세의 수호자 · 삼국지 ORD",Vector2(34,28),36,Color("edcf92"))
-	overlay_body=label_at(overlay,"원피스 랜덤 디펜스(ORD) 감성을 담은 삼국지 RTS 디펜스입니다.\n\n[Space] 랜덤 장수 소환 → [M] 단일 조합표 → 선택 유닛의 조합 아이콘\n장수 클릭 · 드래그 부대 선택 · 우클릭 이동 · [A]+좌클릭 공격 이동 / [H] 사수\n단축키: Space 소환 / M 조합표 / Tab 전체도감 / U 업그레이드 / Del 판매\n30번의 진격 · 5진마다 적장 출현 · 성문 내구도 30",Vector2(36,95),17,Color("c7d3c8"))
+	overlay_title=label_at(overlay,"난세의 수호자 · 청하성 방어전",Vector2(34,22),34,Color("edcf92"))
+	overlay_body=label_at(overlay,Campaign.PROLOGUE+"\n\n[Space] 장수 소환 → [M] 조합표 · 드래그 선택 · 우클릭 이동 · [A]+좌클릭 공격 이동\nTab 도감 · U 본영 업그레이드 · Del 판매 · H 사수 · K 소리 켜기/끄기\n6장 30진 · 5진마다 적장 출현 · 성문 내구도 30",Vector2(36,78),15,Color("c7d3c8"))
 	overlay_button=button_at(overlay,"출전 · 방어선 준비",Rect2(35,282,650,56),reset_game,true)
+	story_panel=panel_at(ui,Rect2(330,48,620,150));story_panel.mouse_filter=Control.MOUSE_FILTER_IGNORE;story_panel.add_theme_stylebox_override("panel",style(Color(.06,.09,.15,.92),Color("edcf92"),12))
+	story_title=label_at(story_panel,"",Vector2(20,12),22,Color("edcf92"))
+	story_body=label_at(story_panel,"",Vector2(20,50),14,Color("e6ecef"));story_body.size=Vector2(580,90);story_body.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
+	story_panel.hide()
 func refresh() -> void:
 	if not summary:return
 	if headquarters.visible:headquarters.refresh()
@@ -584,7 +625,7 @@ func refresh() -> void:
 		summary.add_theme_color_override("font_color",Color("e0e1dd"))
 	round_info.text="🚩 제 %02d진 / 30   %s\n⏱️ 준비: %s\n💀 처치 %d · 🏆 최고 %d진"%[
 		wave,
-		"적장 출현!" if wave>0 and wave%5==0 else "황건군 진격" if state=="battle" else "전투 대기",
+		("적장 %s!"%Campaign.chapter(wave).boss) if wave>0 and wave%5==0 else (Campaign.chapter(wave).enemy+" 진격") if state=="battle" else "전투 대기",
 		("%d초"%int(ceil(break_time))) if break_time>0 else ("진격 중 (%d마리)"%mob_count),
 		kills,best
 	]

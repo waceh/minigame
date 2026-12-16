@@ -5,6 +5,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var game = load("res://main.tscn").instantiate()
+	game.skip_title = true
 	root.add_child(game)
 	game.player.position = Vector2(620, 470)
 	for i in 30:

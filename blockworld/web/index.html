@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-    <title>블록 아일랜드</title>
+    <title>블록 아일랜드: 꺼진 등대의 섬</title>
     <style>
         html, body { margin: 0; width: 100%; height: 100%; background: #102e33; overflow: hidden; }
         #canvas { display: block; width: 100%; height: 100%; touch-action: none; outline: none; }
@@ -50,7 +50,7 @@
         }, true);
         window.addEventListener('pagehide', () => window.blockIslandSetCapture(false));
         const engine = new Engine({
-            executable: '../../jumpking/web/index', mainPack: 'index.pck?v=1.1.0',
+            executable: '../../jumpking/web/index', mainPack: 'index.pck?v=2.0.0',
             canvas: gameCanvas, canvasResizePolicy: 2, focusCanvas: true, args: [], gdextensionLibs: []
         });
         engine.startGame({onProgress(current, total) {

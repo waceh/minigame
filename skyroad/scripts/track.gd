@@ -2,13 +2,13 @@ extends RefCounted
 
 enum Tile { GAP, ROAD, FUEL, OXYGEN, HAZARD, BOOST }
 
-const LENGTHS = [384, 432, 480]
-const NAMES = ["성운 산책로", "유성 지대", "푸른 성단"]
-const GRAVITY = [18.0, 21.0, 24.0]
-const LAUNCH_ROWS = [24, 38, 40]
-const LANDING_ROWS = [92, 96, 90]
-const OLD_LANDING_ROWS = [44, 54, 56]
-const SKY_GAP_ENDS = [91, 95, 89]
+const LENGTHS = [384, 432, 480, 504, 528, 576]
+const NAMES = ["성운 산책로", "유성 지대", "푸른 성단", "얼음 혜성길", "붉은 화산 위성", "은하 중심 우체국"]
+const GRAVITY = [18.0, 21.0, 24.0, 20.0, 26.0, 22.0]
+const LAUNCH_ROWS = [24, 38, 40, 30, 39, 34]
+const LANDING_ROWS = [92, 96, 90, 91, 85, 89]
+const OLD_LANDING_ROWS = [44, 54, 56, 56, 56, 56]
+const SKY_GAP_ENDS = [91, 95, 89, 90, 84, 88]
 
 func level_count() -> int:
 	return LENGTHS.size()
@@ -32,6 +32,8 @@ func tile_at(level: int, row: int, lane: int) -> int:
 		return _challenge_tile(level, row - challenge_start, lane)
 	if row > LANDING_ROWS[level] + 5:
 		row -= LANDING_ROWS[level] - OLD_LANDING_ROWS[level]
+	if level == 3 or level == 5:
+		lane = 4 - lane  # 거울처럼 뒤집은 배치
 	if level == 0:
 		if row in [11, 12] and lane in [2, 3]:
 			return Tile.GAP
@@ -68,7 +70,7 @@ func tile_at(level: int, row: int, lane: int) -> int:
 	return Tile.ROAD
 
 func _challenge_tile(level: int, offset: int, lane: int) -> int:
-	var section := int(offset / 24)
+	var section := int(offset / 24) + level * 2
 	var section_row := offset % 24
 	var span: int = length(level) - 8 - LANDING_ROWS[level] - 32
 	var difficulty := mini(2, int(offset * 3 / span))

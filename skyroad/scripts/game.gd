@@ -4,6 +4,10 @@ const Track = preload("res://scripts/track.gd")
 const FONT = preload("res://font.ttf")
 const SpeedLinesScript = preload("res://scripts/speed_lines.gd")
 const JoystickScript = preload("res://scripts/joystick.gd")
+const Story = preload("res://scripts/story.gd")
+const SFX = preload("res://scripts/sfx.gd")
+const OverlayScript = preload("res://scripts/overlay.gd")
+const SAVE_PATH := "user://skyroad_save.json"
 const SHIBA_BACK_TEXTURE = preload("res://assets/shiba_astronaut_ufo_back.png")
 const SHIBA_CELEBRATE_TEXTURE = preload("res://assets/shiba_astronaut_celebrate.png")
 const TILE_SIZE := 4.0
@@ -33,6 +37,17 @@ var touch_fast := false
 var touch_brake := false
 var touch_jump := false
 var stars: Array[MeshInstance3D] = []
+var sfx: Node
+var overlay: Control
+var save := {}
+var parcels: Array[Vector3] = []
+var parcels_got: Array[int] = []
+var parcel_nodes: Array[Node3D] = []
+var skip_story := false
+var story_mode := true
+var last_result := {}
+var was_grounded := true
+var attract_z := 0.0
 
 var course_root: Node3D
 var ship: Node3D
@@ -54,11 +69,17 @@ func _ready() -> void:
 	Input.emulate_mouse_from_touch = false
 	_configure_mobile_view()
 	get_window().size_changed.connect(_configure_mobile_view)
+	sfx = SFX.new()
+	add_child(sfx)
+	_load_save()
+	sfx.muted = not save.sound
+	sfx.music_on = save.music
 	_create_world()
 	_create_ship()
 	_create_hud()
 	_build_course()
 	_update_display()
+	sfx.music("title")
 
 func _configure_mobile_view() -> void:
 	if DisplayServer.is_touchscreen_available():
@@ -180,6 +201,7 @@ func _build_course() -> void:
 				if kind == Track.Tile.BOOST:
 					_box(course_root, Vector3(3.5, 0.12, 0.38), Vector3(x, 0.12, z + 1.0), Color("fff7ad"), true)
 					_box(course_root, Vector3(3.5, 0.12, 0.38), Vector3(x, 0.12, z - 1.0), Color("fff7ad"), true)
+	_build_parcels()
 	_road_batch(light_roads, Color("364e90"))
 	_road_batch(dark_roads, Color("2d437e"))
 	for row in range(Track.LAUNCH_ROWS[level] + 2, Track.SKY_GAP_ENDS[level] + 1, 3):
@@ -191,6 +213,47 @@ func _build_course() -> void:
 	for side in [-1, 1]:
 		_box(course_root, Vector3(0.8, 5.0, 0.8), Vector3(side * 10.0, 2.5, finish_z), Color("8be9ff"), true)
 	_box(course_root, Vector3(21, 0.8, 0.8), Vector3(0, 5, finish_z), Color("8be9ff"), true)
+
+func _build_parcels() -> void:
+	parcels.clear()
+	parcel_nodes.clear()
+	var n := 0
+	for row in range(12, track.length(level) - 10, 9):
+		if row >= Track.LAUNCH_ROWS[level] - 2 and row <= Track.SKY_GAP_ENDS[level] + 2:
+			continue
+		var lane := (row * 7 + level * 3) % 5
+		var tries := 0
+		while tries < 5 and track.tile_at(level, row, lane) in [Track.Tile.GAP, Track.Tile.HAZARD]:
+			lane = (lane + 1) % 5
+			tries += 1
+		if tries >= 5:
+			continue
+		var high := n % 4 == 3
+		var pos := Vector3(LANE_X[lane], 3.2 if high else 1.3, -(float(row) + 0.5) * TILE_SIZE)
+		parcels.append(pos)
+		var node := Node3D.new()
+		node.position = pos
+		course_root.add_child(node)
+		_box(node, Vector3(1.0, 0.8, 1.0), Vector3.ZERO, Color("c88a4a"), false)
+		_box(node, Vector3(1.05, 0.12, 0.25), Vector3(0, 0.36, 0), Color("ffe281"), true)
+		_box(node, Vector3(0.25, 0.12, 1.05), Vector3(0, 0.36, 0), Color("ffe281"), true)
+		parcel_nodes.append(node)
+		n += 1
+	# 하이퍼 점프 궤적 위에도 소포 세 개
+	var g: float = Track.GRAVITY[level]
+	var vy: float = 22.0 * JUMP_HEIGHT_MULTIPLIER
+	for k in [0.3, 0.5, 0.7]:
+		var tt: float = k * 2.0 * vy / g
+		var z: float = -(float(Track.LAUNCH_ROWS[level]) + 0.5) * TILE_SIZE - 66.0 * tt
+		var y: float = SHIP_HEIGHT + vy * tt - 0.5 * g * tt * tt
+		var pos2 := Vector3(0.0, y + 0.6, z)
+		parcels.append(pos2)
+		var node2 := Node3D.new()
+		node2.position = pos2
+		course_root.add_child(node2)
+		_box(node2, Vector3(1.4, 1.1, 1.4), Vector3.ZERO, Color("e0a050"), false)
+		_box(node2, Vector3(1.45, 0.15, 0.3), Vector3(0, 0.5, 0), Color("fff7ad"), true)
+		parcel_nodes.append(node2)
 
 func _label(parent: Node, text_value: String, size: int, color: Color) -> Label:
 	var label := Label.new()
@@ -207,7 +270,10 @@ func _create_hud() -> void:
 	ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var theme := Theme.new()
-	theme.default_font = FONT
+	var fv := FontVariation.new()
+	fv.base_font = FONT
+	fv.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 650}
+	theme.default_font = fv
 	ui.theme = theme
 	hud.add_child(ui)
 	speed_lines = SpeedLinesScript.new()
@@ -233,6 +299,17 @@ func _create_hud() -> void:
 	oxygen_bar.max_value = 100
 	oxygen_bar.show_percentage = false
 	meter_panel.add_child(oxygen_bar)
+	for pair in [[fuel_bar, Color("37bfff")], [oxygen_bar, Color("54ecae")]]:
+		var bar: ProgressBar = pair[0]
+		bar.custom_minimum_size = Vector2(220, 14)
+		var bg := StyleBoxFlat.new()
+		bg.bg_color = Color(0.05, 0.08, 0.2, 0.8)
+		bg.set_corner_radius_all(6)
+		var fill := StyleBoxFlat.new()
+		fill.bg_color = pair[1]
+		fill.set_corner_radius_all(6)
+		bar.add_theme_stylebox_override("background", bg)
+		bar.add_theme_stylebox_override("fill", fill)
 	title_label = _label(ui, "", 44, Color("ffffff"))
 	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	title_label.anchor_left = 0.03
@@ -279,6 +356,10 @@ func _create_hud() -> void:
 		button.button_down.connect(_touch_down.bind(spec[1]))
 		button.button_up.connect(_touch_up.bind(spec[1]))
 		button.mouse_exited.connect(_touch_up.bind(spec[1]))
+	overlay = OverlayScript.new()
+	overlay.game = self
+	overlay.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	ui.add_child(overlay)
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventScreenTouch:
@@ -300,10 +381,8 @@ func _set_action_touch(index: int, action: String) -> void:
 	if action.is_empty():
 		action_touches.erase(index)
 	else:
-		if mode != "playing":
-			if mode == "complete":
-				level = 0
-			_start()
+		if mode in ["failed", "paused"]:
+			_retry()
 		action_touches[index] = action
 	_refresh_actions()
 
@@ -314,10 +393,8 @@ func _refresh_actions() -> void:
 	touch_jump = mouse_actions.has("jump") or held.has("jump")
 
 func _touch_down(action: String) -> void:
-	if mode != "playing":
-		if mode == "complete":
-			level = 0
-		_start()
+	if mode in ["failed", "paused"]:
+		_retry()
 	mouse_actions[action] = true
 	_refresh_actions()
 
@@ -343,32 +420,139 @@ func _start() -> void:
 	action_touches.clear()
 	mouse_actions.clear()
 	_refresh_actions()
+	parcels_got.clear()
 	_build_course()
 	_update_character_pose(0.0)
 	_update_display()
+	was_grounded = true
+	if sfx: sfx.music("course%d" % (level % 3))
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event is InputEventKey:
 		return
 	if not event.pressed or event.echo:
 		return
-	if event.keycode in [KEY_ENTER, KEY_SPACE] and mode != "playing":
-		if mode == "complete":
-			level = 0
-		_start()
-	elif event.keycode == KEY_R:
-		if mode == "complete":
-			level = 0
-		_start()
+	if overlay and overlay.handles_mode():
+		overlay.on_key(event.keycode)
+		return
+	if event.keycode in [KEY_ENTER, KEY_SPACE] and mode == "failed":
+		_retry()
+	elif event.keycode == KEY_R and mode in ["playing", "failed", "paused"]:
+		_retry()
 	elif event.keycode == KEY_ESCAPE and mode == "playing":
 		mode = "paused"
 	elif event.keycode == KEY_ESCAPE and mode == "paused":
 		mode = "playing"
+	elif event.keycode == KEY_Q and mode in ["paused", "failed"]:
+		go_title()
+
+func _retry() -> void:
+	_start()
+
+# ───────── 흐름 ─────────
+func _load_save() -> void:
+	save = {"music": true, "sound": true, "cleared": 0, "best": {}, "seen_intro": false, "finished": false}
+	if FileAccess.file_exists(SAVE_PATH):
+		var parsed = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+		if parsed is Dictionary:
+			for k in parsed: save[k] = parsed[k]
+
+func write_save() -> void:
+	if skip_story: return
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f: f.store_string(JSON.stringify(save))
+
+func go_title() -> void:
+	mode = "title"
+	level = 0
+	_build_course()
+	sfx.music("title")
+
+func begin_course(idx: int, story: bool) -> void:
+	level = idx
+	story_mode = story
+	if story and not skip_story:
+		var lines: Array = Story.BEFORE[idx]
+		if idx == 0 and not save.seen_intro:
+			save.seen_intro = true
+			write_save()
+			lines = Story.INTRO + lines
+		overlay.show_dialog(lines, _start_from_dialog)
+		mode = "dialog"
+		_build_course()
+	else:
+		_start()
+
+func _start_from_dialog() -> void:
+	_start()
+
+func finish_course() -> void:
+	var key := str(level)
+	var rec: Dictionary = save.best.get(key, {})
+	var got := parcels_got.size()
+	var total := parcels.size()
+	var stars_n := 1
+	if got >= int(total * 0.6): stars_n = 2
+	if got >= int(ceil(total * 0.9)): stars_n = 3
+	var new_time := not rec.has("time") or elapsed < float(rec.time)
+	if new_time: rec.time = elapsed
+	rec.parcels = maxi(int(rec.get("parcels", 0)), got)
+	rec.stars = maxi(int(rec.get("stars", 0)), stars_n)
+	save.best[key] = rec
+	save.cleared = maxi(int(save.cleared), level + 1)
+	last_result = {"time": elapsed, "got": got, "total": total, "stars": stars_n, "new_time": new_time, "level": level}
+	write_save()
+	sfx.play("clear")
+	sfx.music("")
+
+func continue_after_result() -> void:
+	var done := level
+	if not story_mode:
+		mode = "select"
+		sfx.music("title")
+		return
+	var lines: Array = Story.AFTER[done].duplicate()
+	if done == track.level_count() - 1:
+		if not save.finished:
+			save.finished = true
+			write_save()
+		overlay.show_dialog(lines + Story.ENDING, _show_ending)
+		sfx.music("ending")
+		mode = "dialog"
+		return
+	overlay.show_dialog(lines, begin_course.bind(done + 1, true))
+	mode = "dialog"
+
+func _show_ending() -> void:
+	mode = "ending"
+
+func toggle_music() -> void:
+	save.music = not save.music
+	sfx.set_music_enabled(save.music)
+	write_save()
+
+func toggle_sound() -> void:
+	save.sound = not save.sound
+	sfx.muted = not save.sound
+	write_save()
 
 func _physics_process(delta: float) -> void:
+	for node in parcel_nodes:
+		node.rotation.y += delta * 2.0
 	if mode != "playing":
+		if mode in ["title", "select", "records", "dialog", "ending"]:
+			# 표지 뒤에서 천천히 달리는 장면
+			attract_z -= delta * 14.0
+			if -attract_z > Track.LAUNCH_ROWS[level] * TILE_SIZE - 12.0:
+				attract_z = -5.0
+			player_z = attract_z
+			player_x = sin(elapsed * 0.6) * 2.0
+			elapsed += delta
+			player_y = SHIP_HEIGHT + sin(elapsed * 2.0) * 0.15
+			ship.position = Vector3(player_x, player_y, player_z)
 		_update_character_pose(delta)
 		_update_camera(delta)
+		_update_display()
 		return
 	var dt := minf(delta, 0.05)
 	elapsed += dt
@@ -396,6 +580,7 @@ func _physics_process(delta: float) -> void:
 		vertical_speed = 0
 		if Input.is_key_pressed(KEY_SPACE) or touch_jump:
 			vertical_speed = 10.0
+			if sfx: sfx.play("jump", randf_range(0.95, 1.05))
 	if not grounded:
 		vertical_speed -= Track.GRAVITY[level] * dt
 		player_y += vertical_speed * dt
@@ -415,13 +600,25 @@ func _physics_process(delta: float) -> void:
 		if last_pad != pad_key:
 			last_pad = pad_key
 			match tile:
-				Track.Tile.FUEL: fuel = minf(100, fuel + 60)
-				Track.Tile.OXYGEN: oxygen = minf(100, oxygen + 38)
+				Track.Tile.FUEL:
+					fuel = minf(100, fuel + 60)
+					if sfx: sfx.play("fuel")
+				Track.Tile.OXYGEN:
+					oxygen = minf(100, oxygen + 38)
+					if sfx: sfx.play("oxygen")
 				Track.Tile.BOOST:
+					if sfx: sfx.play("boost")
 					boost_time = 4.5
 					speed = 66.0
 					vertical_speed = 22.0 * JUMP_HEIGHT_MULTIPLIER
 					player_y = maxf(player_y, SHIP_HEIGHT + 0.04)
+	for i in parcels.size():
+		if i in parcels_got: continue
+		var pp: Vector3 = parcels[i]
+		if absf(pp.z - player_z) < 2.0 and absf(pp.x - player_x) < 2.0 and absf(pp.y - (player_y + 0.8)) < 1.6:
+			parcels_got.append(i)
+			parcel_nodes[i].visible = false
+			if sfx: sfx.play("parcel", 1.0 + parcels_got.size() * 0.005)
 	fuel = maxf(0, fuel - dt * (3.0 + maxf(0, speed - 16) * 0.08))
 	oxygen = maxf(0, oxygen - dt * 3.8)
 	if fuel <= 0:
@@ -433,9 +630,9 @@ func _physics_process(delta: float) -> void:
 			mode = "complete"
 			message = "모든 코스를 완주했습니다!"
 		else:
-			level += 1
 			mode = "clear"
-			message = "코스 통과! 다음 코스로 이동합니다"
+			message = "코스 통과!"
+		finish_course()
 	ship.position = Vector3(player_x, player_y, player_z)
 	ship.rotation.z = lerpf(ship.rotation.z, -steer * 0.16, dt * 8)
 	_update_character_pose(dt)
@@ -470,27 +667,33 @@ func _fail(reason: String) -> void:
 	if mode == "playing":
 		mode = "failed"
 		message = reason
+		if sfx: sfx.play("fail")
 
 func _update_display() -> void:
 	status_label.text = "SKYROAD  /  %d·%d  %s    속도 %02d    %d%%" % [level + 1, track.level_count(), Track.NAMES[level], int(speed * 10), int(clampf(-player_z / (track.length(level) * TILE_SIZE) * 100, 0, 100))]
 	fuel_bar.value = fuel
 	oxygen_bar.value = oxygen
+	var overlay_mode := mode in ["title", "select", "records", "dialog", "ending", "clear", "complete"]
+	status_label.get_parent().visible = not overlay_mode
+	fuel_bar.get_parent().visible = not overlay_mode
+	# 숨겨도 배치가 유지되도록 투명도로만 감춘다
+	if joystick: joystick.modulate.a = 0.0 if overlay_mode else 1.0
+	for b in action_buttons.values(): b.modulate.a = 0.0 if overlay_mode else 1.0
+	if mode == "playing" or mode == "paused" or mode == "failed":
+		status_label.text = "%s  %s   속도 %02d   %d%%   소포 %d/%d   %s" % ["코스 %d" % (level + 1), Track.NAMES[level], int(speed * 10), int(clampf(-player_z / (track.length(level) * TILE_SIZE) * 100, 0, 100)), parcels_got.size(), parcels.size(), _fmt(elapsed)]
 	match mode:
-		"title":
-			title_label.text = "SKYROAD"
-			help_label.text = "우주 도로를 달려 결승점까지!\n← → 이동 · ↑ ↓ 속도 · SPACE 점프\nENTER 또는 화면 버튼으로 시작"
 		"playing":
 			title_label.text = "HYPER JUMP" if boost_time > 0.0 and player_y < 3.0 else ""
 			help_label.text = ""
 		"paused":
 			title_label.text = "일시정지"
-			help_label.text = "ESC로 계속 · R로 다시 시작"
+			help_label.text = "ESC 계속 · R 다시 시작 · Q 표지로"
 		"failed":
-			title_label.text = "도전 실패"
-			help_label.text = message + "\nENTER / SPACE / R로 다시 시작"
-		"clear":
-			title_label.text = "코스 통과!"
-			help_label.text = "ENTER / SPACE로 다음 코스 시작"
-		"complete":
-			title_label.text = "모든 코스 완주!"
-			help_label.text = "R로 다시 도전"
+			title_label.text = "배달 실패…"
+			help_label.text = message + "\nENTER / SPACE / R 다시 시작 · Q 표지로"
+		_:
+			title_label.text = ""
+			help_label.text = ""
+
+func _fmt(sec: float) -> String:
+	return "%d:%04.1f" % [int(sec) / 60, fmod(sec, 60.0)]

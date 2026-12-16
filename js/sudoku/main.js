@@ -7,10 +7,12 @@
     let pendingRecord = null;
     let onlineRun = null, loading = false, onlineStarted = 0;
     let recordPublished = false;
+    let stage = null;
+    const Journey = window.SudokuJourney;
     function persist() {
         if (!values || loading) return;
         const state = { puzzle, solution, values, notes, selected, pencil, history: history.slice(-100), elapsed,
-            gameDifficulty, hintsUsed, checksUsed, onlineRun, onlineStarted, won, pendingRecord, recordPublished,
+            gameDifficulty, hintsUsed, checksUsed, onlineRun, onlineStarted, won, pendingRecord, recordPublished, stage,
             recordName: $('record-name').value };
         let saved = false;
         try { saved = window.SudokuSession.save(window.localStorage, state); } catch {}
@@ -32,6 +34,7 @@
         if (!state) return false;
         ({ puzzle, solution, values, notes, selected, pencil, history, elapsed, gameDifficulty, hintsUsed, checksUsed, onlineRun, onlineStarted } = state);
         won = Boolean(state.won); recordPublished = Boolean(state.recordPublished);
+        stage = Number.isInteger(state.stage) && Journey && state.stage >= 0 && state.stage < Journey.STAGES.length && !state.onlineRun ? state.stage : null;
         pendingRecord = won && state.pendingRecord && state.pendingRecord.token === onlineRun?.token ? state.pendingRecord : null;
         $('difficulty').value = gameDifficulty; $('game-mode').value = onlineRun ? 'online' : 'personal';
         $('online-difficulty').value = gameDifficulty;
@@ -143,6 +146,7 @@
             cell.setAttribute('aria-label', `${Math.floor(i / 9) + 1}행 ${i % 9 + 1}열, ${values[i] || '빈칸'}${puzzle[i] ? ', 고정 숫자' : ''}${!values[i] && notes[i].length ? ', 메모 ' + notes[i].join(' ') : ''}${errors.has(i) ? ', 오답' : ''}`);
         });
         $('progress').textContent = `${values.filter(Boolean).length} / 81`;
+        $('stage-label').textContent = stage !== null ? `📖 ${stage + 1}. ${Journey.STAGES[stage].title}` : onlineRun ? '기록 경쟁' : '자유 연습';
         $('notes').setAttribute('aria-pressed', String(pencil));
         $('undo').disabled = !history.length || won || loading;
         for (const id of ['notes', 'erase', 'check', 'hint']) $(id).disabled = won || loading || (Boolean(onlineRun) && ['check', 'hint'].includes(id));
@@ -159,6 +163,7 @@
             pendingRecord = { id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, difficulty: gameDifficulty, elapsed: Math.floor(elapsed), hints: hintsUsed, checks: checksUsed, completedAt: Date.now() };
             if (onlineRun) { pendingRecord.token = onlineRun.token; pendingRecord.values = values.slice(); }
             showCompletion();
+            if (stage !== null) journeyWin();
         }
         render();
     }
@@ -211,11 +216,14 @@
         if (!won) message(`${Math.floor(i / 9) + 1}행 ${i % 9 + 1}열에 정답을 채웠습니다.`);
         render();
     };
-    async function start() {
+    async function start(options = {}) {
         if (loading) return;
+        if (options.difficulty) $('difficulty').value = options.difficulty;
+        if (options.mode) $('game-mode').value = options.mode;
         loading = true; $('new-game').disabled = true;
         render();
         const difficulty = $('difficulty').value, online = $('game-mode').value === 'online';
+        stage = !online && Number.isInteger(options.stage) ? options.stage : null;
         let next;
         try {
             if (online) { message('온라인 퍼즐을 준비하는 중…'); next = await window.SudokuOnline.request('/start', { difficulty }); }
@@ -236,11 +244,11 @@
         hintsUsed = 0; checksUsed = 0;
         recordPublished = false; savePreferences();
         $('online-difficulty').value = gameDifficulty;
-        renderOnlineRanking();
+        if (onlineRun) renderOnlineRanking();
         pendingRecord = null; $('finish-record').hidden = true;
         values = puzzle.slice(); notes = Array.from({ length: 81 }, () => []); history = []; errors.clear();
         selected = puzzle.indexOf(0); won = false; pencil = false; elapsed = 0; lastTick = Date.now(); $('timer').textContent = '00:00';
-        message(onlineRun ? '온라인 경쟁 시작! 힌트 없이 풀고 모두와 기록을 겨뤄보세요.' : '빈칸을 선택하고 숫자를 입력하세요.'); render();
+        message(onlineRun ? '온라인 경쟁 시작! 힌트 없이 풀고 모두와 기록을 겨뤄보세요.' : stage !== null ? `${Journey.STAGES[stage].title} · 빈칸을 선택하고 숫자를 입력하세요.` : '빈칸을 선택하고 숫자를 입력하세요.'); render();
     }
     $('new-game').onclick = () => {
         if (won && pendingRecord && !$('save-record').disabled && !window.confirm('완료 기록을 저장하지 않았습니다. 새 게임을 시작할까요?')) return;
@@ -248,6 +256,10 @@
         return start();
     };
     document.addEventListener('keydown', event => {
+        if (!$('cover').hidden || !$('journey').hidden || !$('story').hidden) {
+            if (!$('story').hidden && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); $('story-ok').click(); }
+            return;
+        }
         if (event.target.closest('select, input, textarea') || event.altKey) return;
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'z') { event.preventDefault(); $('undo').click(); return; }
         if (event.ctrlKey || event.metaKey) return;
@@ -267,6 +279,68 @@
     setInterval(updateTimer, 1000);
     document.addEventListener('visibilitychange', () => { lastTick = Date.now(); persist(); });
     window.addEventListener('pagehide', () => { updateTimer(); persist(); });
-    if (restore()) renderOnlineRanking();
-    else start();
+    // ── 표지 · 이야기 여행 ──
+    const show = (id, on) => { $(id).hidden = !on; };
+    function leaveOk() {
+        if (won && pendingRecord && !$('save-record').disabled && !window.confirm('완료 기록을 저장하지 않았습니다. 새 게임을 시작할까요?')) return false;
+        if (history.length && !won && !window.confirm('현재 진행을 지우고 새 퍼즐을 시작할까요?')) return false;
+        return true;
+    }
+    function openCover() {
+        const progress = Journey.read(window.localStorage);
+        $('cover-stars').textContent = `★ ${Journey.totalStars(progress)} / ${Journey.STAGES.length * 3}`;
+        show('cover-continue', Boolean(values) && !won);
+        show('journey', false); show('story', false); show('cover', true);
+    }
+    function showStory(title, text, starsText, label, onOk) {
+        $('story-title').textContent = title; $('story-text').textContent = text;
+        $('story-stars').textContent = starsText; $('story-ok').textContent = label;
+        $('story-ok').onclick = () => { show('story', false); onOk(); };
+        show('story', true);
+        $('story-ok').focus();
+    }
+    function openJourney() {
+        const progress = Journey.read(window.localStorage);
+        show('cover', false);
+        if (!progress.introSeen) {
+            progress.introSeen = true; Journey.write(window.localStorage, progress);
+            showStory('숫자 도서관', Journey.INTRO, '', '도서관으로 들어가기', openJourney);
+            return;
+        }
+        $('journey-stars').textContent = `★ ${Journey.totalStars(progress)} / ${Journey.STAGES.length * 3}`;
+        $('journey-stages').replaceChildren();
+        Journey.STAGES.forEach((data, i) => {
+            const wing = Journey.WINGS[data.wing], open = Journey.unlocked(progress, i), card = document.createElement('button');
+            card.type = 'button'; card.className = 'stage-card' + (open ? '' : ' locked'); card.disabled = !open;
+            card.setAttribute('style', `--wing:${wing.color}`);
+            card.setAttribute('aria-label', `${i + 1}번 ${data.title}${open ? '' : ' (잠김)'}`);
+            const head = document.createElement('small'); head.textContent = `${wing.name} · ${({ easy: '쉬움', normal: '보통', hard: '어려움' })[wing.level]} · 목표 ${wing.par}분`;
+            const title = document.createElement('strong'); title.textContent = `${i + 1}. ${data.title}`;
+            const stars = document.createElement('span'); stars.className = 'stars'; stars.textContent = open ? '★'.repeat(progress.cleared[i]) + '☆'.repeat(3 - progress.cleared[i]) : '🔒';
+            card.append(head, title, stars);
+            card.onclick = () => {
+                if (!leaveOk()) return;
+                show('journey', false);
+                showStory(`${i + 1}. ${data.title}`, data.before, '', '퍼즐 시작', () => start({ difficulty: wing.level, mode: 'personal', stage: i }));
+            };
+            $('journey-stages').append(card);
+        });
+        show('journey', true);
+    }
+    function journeyWin() {
+        const done = stage, result = Journey.record(window.localStorage, done, { elapsed, hints: hintsUsed, checks: checksUsed });
+        const last = done === Journey.STAGES.length - 1;
+        showStory(`${done + 1}. ${Journey.STAGES[done].title} · 완료!`, Journey.STAGES[done].after,
+            '★'.repeat(result.stars) + '☆'.repeat(3 - result.stars) + `  ${formatTime(elapsed)}`, last ? '표지로' : '다음 서가로', last ? openCover : openJourney);
+    }
+    $('open-cover').onclick = openCover;
+    $('cover-continue').onclick = () => show('cover', false);
+    $('cover-journey').onclick = openJourney;
+    $('cover-practice').onclick = () => { if (!leaveOk()) return; show('cover', false); start({ mode: 'personal' }); };
+    $('cover-online').onclick = () => { if (!leaveOk()) return; show('cover', false); start({ mode: 'online' }); };
+    $('journey-close').onclick = openCover;
+    show('journey', false); show('story', false);
+    if (restore() && onlineRun) renderOnlineRanking();
+    render();
+    openCover();
 })();

@@ -7,6 +7,7 @@ func _initialize() -> void:
 
 func _run() -> void:
 	var game = load("res://main.tscn").instantiate()
+	game.skip_title = true
 	root.add_child(game)
 	var fixtures: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://tests/course_routes.json"))
 	for route in [fixtures["route"], fixtures["shortcuts"]]:

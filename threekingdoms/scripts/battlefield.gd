@@ -367,7 +367,7 @@ func _process(dt:float) -> void:
 		a.sprite.modulate=Color(1.7,1.5,1.3) if e.flash>0 else Color(.7,.85,1) if e.slow>0 else Color.WHITE
 		a.health.scale.x=maxf(.001,e.hp/e.max_hp);a.health.modulate=Color("ffb703") if e.boss else Color("52b788")
 		a.label.position.y=3.0;a.label.text="적장" if e.boss else ""
-		a.label.hide();place_caption(a,"적장",point,Color("ffe098"),e.boss);a.last=pos
+		a.label.hide();place_caption(a,"적장 "+game.Campaign.chapter(game.wave).boss,point,Color("ffe098"),e.boss);a.last=pos
 	for key in foes.keys():
 		if not live.has(key):foes[key].caption.queue_free();foes[key].root.queue_free();foes.erase(key)
 	# Short-lived 3D attack bolts, expanding spell rings and summon pillars.

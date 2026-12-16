@@ -14,12 +14,12 @@
 </head>
 <body>
     <canvas id="canvas" tabindex="0" aria-label="카드 맞추기 게임">브라우저가 게임 화면을 지원하지 않습니다.</canvas>
-    <div id="loading" role="status"><span id="loadMessage">친구와 만날 테이블을 준비하고 있어요…</span><progress id="progress"></progress></div>
+    <div id="loading" role="status"><span id="loadMessage">카드 테이블을 준비하고 있어요…</span><progress id="progress"></progress></div>
     <!-- Godot 4.5 runtime is shared with sky-steps; only this game's pack is new. -->
     <script src="../../jumpking/web/index.js"></script>
     <script>
         const engine = new Engine({
-            executable: '../../jumpking/web/index', mainPack: 'index.pck?v=0.1.1',
+            executable: '../../jumpking/web/index', mainPack: 'index.pck?v=2.0.0',
             canvasResizePolicy: 2, focusCanvas: true, args: [], gdextensionLibs: []
         });
         engine.startGame({onProgress(current, total) {

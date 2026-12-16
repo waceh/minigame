@@ -3,7 +3,22 @@ const Player = preload("res://scripts/footballer.gd")
 const Pitch = preload("res://scripts/pitch.gd")
 const V = preload("res://scripts/visuals.gd")
 const Radar = preload("res://scripts/radar.gd")
-const FONT = preload("res://font.ttf")
+const BASE_FONT = preload("res://font.ttf")
+const Season = preload("res://scripts/season.gd")
+const SeasonUI = preload("res://scripts/season_ui.gd")
+const SFX = preload("res://scripts/sfx.gd")
+const SAVE_PATH := "user://soccer_save.json"
+var FONT: FontVariation = _make_font()
+var sfx: Node
+var season_ui: Control
+var save := {}
+var season_match := false
+var opp_index := -1
+var opp_strength := 1.0
+var away_kit := {}
+var last_champion := false
+var final_rank := 0
+var final_points := 0
 const HALF_X := 52.5
 const HALF_Z := 34.0
 const GOAL_WIDTH := 3.66
@@ -59,8 +74,15 @@ var kick_audio: AudioStreamWAV
 var goal_audio: AudioStreamWAV
 var pickup_ignore := -1
 
+func _make_font() -> FontVariation:
+	var f := FontVariation.new()
+	f.base_font = BASE_FONT
+	f.variation_opentype = {TextServerManager.get_primary_interface().name_to_tag("wght"): 650}
+	return f
+
 func _ready() -> void:
 	Input.emulate_mouse_from_touch=false
+	sfx=SFX.new();add_child(sfx);load_save();sfx.muted=not save.sound;sfx.music_on=save.music
 	add_child(Pitch.new())
 	for team in range(2):
 		for i in range(11):
@@ -71,6 +93,8 @@ func _ready() -> void:
 	camera=Camera3D.new();camera.fov=36;camera.position=Vector3(0,26,34);camera.current=true;camera.near=.15;camera.far=240;add_child(camera);camera.look_at(Vector3(0,.7,0))
 	sounds=AudioStreamPlayer.new();add_child(sounds);kick_audio=make_audio(false);goal_audio=make_audio(true)
 	build_ui();get_viewport().size_changed.connect(layout_ui);get_window().focus_exited.connect(focus_lost);layout_ui()
+	season_ui=SeasonUI.new();season_ui.game=self;season_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT);ui.get_parent().add_child(season_ui)
+	go_title()
 
 func make_audio(goal: bool) -> AudioStreamWAV:
 	var wav:=AudioStreamWAV.new();wav.format=AudioStreamWAV.FORMAT_16_BITS;wav.mix_rate=44100
@@ -110,7 +134,108 @@ func make_ball() -> void:
 		V.sphere(ball_roll,.043,Vector3(cos(angle)*r,y,sin(angle)*r)*.118,black)
 	var mat:=V.material(Color(.01,.03,.02,.4));mat.transparency=BaseMaterial3D.TRANSPARENCY_ALPHA;mat.shading_mode=BaseMaterial3D.SHADING_MODE_UNSHADED
 	ball_shadow=V.cylinder(self,.18,.18,.003,Vector3.ZERO,mat,24);ball_shadow.scale.z=.65
+# ───────── 시즌 흐름 ─────────
+func load_save() -> void:
+	save={"music":true,"sound":true,"season":{},"records":{"played":0,"w":0,"d":0,"l":0,"goals":0,"best_goals":0,"titles":0,"best_points":0}}
+	if FileAccess.file_exists(SAVE_PATH):
+		var parsed=JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+		if parsed is Dictionary:
+			for k in parsed:save[k]=parsed[k]
+func write_save() -> void:
+	var f:=FileAccess.open(SAVE_PATH,FileAccess.WRITE)
+	if f:f.store_string(JSON.stringify(save))
+func season_active() -> bool:
+	return save.season is Dictionary and save.season.has("round") and int(save.season.round)<Season.CLUBS.size()
+func go_title() -> void:
+	state="title";menu.hide();touch_root.hide();banner.text="";sfx.music("title")
+func open_friendly() -> void:
+	state="menu";season_match=false;menu.show()
+func open_records() -> void:
+	state="records"
+func open_hub() -> void:
+	state="hub";menu.hide();sfx.music("title")
+func new_season() -> void:
+	var table:Array=[]
+	for c in [Season.HOME]+Season.CLUBS:
+		table.append({"name":c.name,"shirt":c.shirt,"shorts":c.shorts,"p":0,"w":0,"d":0,"l":0,"gf":0,"ga":0,"pts":0})
+	save.season={"round":0,"table":table,"results":[]}
+	write_save()
+	season_ui.show_dialog(Season.INTRO,open_hub)
+func play_next_match() -> void:
+	var rd:int=int(save.season.round)
+	if rd>=Season.CLUBS.size():return
+	season_ui.show_dialog(Season.CLUBS[rd].before,start_season_match)
+func start_season_match() -> void:
+	var rd:int=int(save.season.round)
+	var club:Dictionary=Season.CLUBS[rd]
+	season_match=true;opp_index=rd;opp_strength=float(club.strength);difficulty=int(club.ai)
+	set_away_kit(club)
+	score=[0,0];remaining=180;menu.hide();sfx.music("");kickoff(0)
+func set_away_kit(kit: Dictionary) -> void:
+	if away_kit==kit:return
+	away_kit=kit
+	for i in range(11,22):
+		var old=players[i];var p=Player.new();add_child(p)
+		var spawn:Vector3=Vector3(-FORMATION[i-11].x,0,FORMATION[i-11].y)
+		p.setup(1,i-10,spawn,kit);players[i]=p;old.queue_free()
+func home_code() -> String:
+	return Season.HOME.code
+func away_code() -> String:
+	return String(away_kit.get("code","원정"))
+func table_row(name: String) -> Dictionary:
+	for r in save.season.table:
+		if r.name==name:return r
+	return {}
+func apply_result(a: String, b: String, ga: int, gb: int) -> void:
+	var ra:=table_row(a);var rb:=table_row(b)
+	ra.p+=1;rb.p+=1;ra.gf+=ga;ra.ga+=gb;rb.gf+=gb;rb.ga+=ga
+	if ga>gb:ra.w+=1;ra.pts+=3;rb.l+=1
+	elif ga<gb:rb.w+=1;rb.pts+=3;ra.l+=1
+	else:ra.d+=1;rb.d+=1;ra.pts+=1;rb.pts+=1
+func simulate_others(rd: int) -> void:
+	var others:Array=[]
+	for i in Season.CLUBS.size():
+		if i!=rd:others.append(i)
+	others.shuffle()
+	for k in range(0,others.size()-1,2):
+		var a:Dictionary=Season.CLUBS[others[k]];var b:Dictionary=Season.CLUBS[others[k+1]]
+		var ga:=randi_range(0,2)+(1 if randf()<float(a.strength)-0.6 else 0)
+		var gb:=randi_range(0,2)+(1 if randf()<float(b.strength)-0.6 else 0)
+		apply_result(a.name,b.name,ga,gb)
+func record_match() -> void:
+	var rec:Dictionary=save.records
+	rec.played=int(rec.played)+1;rec.goals=int(rec.goals)+score[0];rec.best_goals=maxi(int(rec.best_goals),score[0])
+	if score[0]>score[1]:rec.w=int(rec.w)+1
+	elif score[0]==score[1]:rec.d=int(rec.d)+1
+	else:rec.l=int(rec.l)+1
+func after_result() -> void:
+	if not season_match:
+		go_title();return
+	var lines:Array=Season.WIN_LINES if score[0]>score[1] else Season.DRAW_LINES if score[0]==score[1] else Season.LOSE_LINES
+	if int(save.season.round)>=Season.CLUBS.size():
+		var rows:Array=save.season.table.duplicate(true)
+		rows.sort_custom(func(a,b):return a.pts>b.pts or (a.pts==b.pts and (a.gf-a.ga)>(b.gf-b.ga)))
+		final_rank=1
+		for i in rows.size():
+			if rows[i].name==Season.HOME.name:final_rank=i+1;final_points=int(rows[i].pts)
+		last_champion=final_rank==1
+		var rec:Dictionary=save.records
+		rec.best_points=maxi(int(rec.best_points),final_points)
+		if last_champion:rec.titles=int(rec.titles)+1
+		write_save()
+		sfx.music("ending")
+		season_ui.show_dialog(lines+(Season.ENDING_CHAMPION if last_champion else Season.ENDING_OTHER),show_ending)
+	else:
+		season_ui.show_dialog(lines,open_hub)
+func show_ending() -> void:
+	state="ending"
+func toggle_music() -> void:
+	save.music=not save.music;sfx.set_music_enabled(save.music);write_save()
+func toggle_sound() -> void:
+	save.sound=not save.sound;sfx.muted=not save.sound;write_save()
+
 func start_match() -> void:
+	season_match=false;opp_strength=1.0;set_away_kit({"name":"산호 유나이티드","code":"산호","shirt":"e54b48","shorts":"17243b"})
 	difficulty=difficulty_select.selected;score=[0,0];remaining=180;menu.hide();kickoff(0)
 func kickoff(team: int) -> void:
 	kickoff_team=team;ball_owner=-1;pickup_ignore=-1;possession_lock=0;ball_position=Vector3(0,BALL_RADIUS,0);ball_velocity=Vector3.ZERO;charging=false;shot_charge=0
@@ -120,7 +245,7 @@ func kickoff(team: int) -> void:
 		p.position.x=clampf(p.position.x,-49,-1.5) if p.team==0 else clampf(p.position.x,1.5,49)
 	var taker:=9 if team==0 else 20
 	players[taker].position=Vector3(-.8 if team==0 else .8,0,0)
-	controlled=9;ball_owner=taker;last_touch=team;state="kickoff";phase_time=1.8;banner.text="KICK OFF";touch_root.visible=DisplayServer.is_touchscreen_available();clear_touches()
+	controlled=9;ball_owner=taker;last_touch=team;state="kickoff";phase_time=1.8;banner.text="KICK OFF";touch_root.visible=DisplayServer.is_touchscreen_available();clear_touches();sfx.play("whistle")
 func switch_player() -> void:
 	if ball_owner>=0 and players[ball_owner].team==0 and not players[ball_owner].goalkeeper:
 		controlled=ball_owner;return
@@ -152,6 +277,11 @@ func release_shot() -> void:
 		if state=="play" and ball_owner==controlled:shoot(controlled,shot_charge)
 		shot_charge=0
 func _input(event: InputEvent) -> void:
+	if event is InputEventKey and season_ui and season_ui.active():
+		if event.pressed and not event.echo:season_ui.on_key(event.physical_keycode)
+		get_viewport().set_input_as_handled();return
+	if event is InputEventKey and event.pressed and not event.echo and event.physical_keycode==KEY_ESCAPE and state in ["menu","finished"]:
+		go_title();return
 	if event is InputEventKey:
 		if event.pressed and not event.echo:
 			match event.physical_keycode:
@@ -185,7 +315,7 @@ func focus_lost() -> void:
 	clear_touches()
 	if state in ["play","kickoff","goal","restart"]:toggle_pause()
 func toggle_pause() -> void:
-	if state in ["menu","finished"]:return
+	if state in ["menu","finished","title","hub","dialog","result","ending","records"]:return
 	if state=="paused":state=previous_state;banner.text="";pause_button.text="일시정지  ESC"
 	else:previous_state=state;state="paused";clear_touches();banner.text="PAUSED";pause_button.text="계속하기  ESC"
 func try_skill(i: int, direction: Vector3, kind: String) -> bool:
@@ -197,6 +327,7 @@ func try_skill(i: int, direction: Vector3, kind: String) -> bool:
 	return true
 func move_player(i: int, direction: Vector3, speed: float, dt: float) -> void:
 	var p=players[i]
+	if p.team==1:speed*=opp_strength
 	if p.skill_time>0:
 		direction=p.skill_direction
 		speed=7.8 if p.skill_kind=="feint" else 10.8
@@ -362,10 +493,22 @@ func goal(team: int) -> void:
 	for p in players:
 		p.velocity=Vector3.ZERO
 		if p.team==team:p.celebrate_time=2.6
-	score[team]+=1;state="goal";phase_time=2.6;ball_owner=-1;ball_velocity=Vector3.ZERO;kickoff_team=1-team;clear_touches();banner.text="GOAL!  /  "+("FOREST FC" if team==0 else "CORAL UNITED");play_sound(true)
+	score[team]+=1;state="goal";phase_time=2.6;ball_owner=-1;ball_velocity=Vector3.ZERO;kickoff_team=1-team;clear_touches();banner.text="GOAL!  /  "+(Season.HOME.name if team==0 else String(away_kit.get("name","원정팀")));play_sound(true);sfx.play("cheer")
 func finish_match() -> void:
+	sfx.play("whistle3");record_match()
+	if season_match:
+		var rd:int=int(save.season.round)
+		apply_result(Season.HOME.name,Season.CLUBS[rd].name,score[0],score[1])
+		simulate_others(rd)
+		save.season.results.append({"gf":score[0],"ga":score[1]})
+		save.season.round=rd+1
+		write_save()
+		state="result";clear_touches();touch_root.hide();banner.text=""
+		if score[0]>score[1]:sfx.play("win")
+		return
+	write_save()
 	state="finished";clear_touches();touch_root.hide();menu.show();banner.text="FULL TIME"
-	menu_description.text="경기 종료  /  %d : %d\n%s\n패스로 공간을 만들고 슛을 노려 보세요."%[score[0],score[1],"FOREST FC 승리!" if score[0]>score[1] else "무승부" if score[0]==score[1] else "CORAL UNITED 승리"]
+	menu_description.text="경기 종료  /  %d : %d\n%s\n패스로 공간을 만들고 슛을 노려 보세요."%[score[0],score[1],Season.HOME.name+" 승리!" if score[0]>score[1] else "무승부" if score[0]==score[1] else String(away_kit.get("name","원정팀"))+" 승리"]
 	start_button.text="다시 경기  ↗"
 func _physics_process(dt: float) -> void:
 	if state=="paused":return
@@ -437,7 +580,7 @@ func update_camera(dt: float) -> void:
 		target=Vector3(0,76,98)*portrait;aim=Vector3(0,0,0);fov=42
 	elif camera_mode==2:
 		target=camera_target+Vector3(-3,15,23)*portrait;fov=38
-	if state in ["menu","finished"]:
+	if state in ["menu","finished","title","hub","dialog","result","ending","records"]:
 		target=Vector3(28,20,38)*portrait;aim=Vector3(12,1,0);fov=48
 	camera.position=camera.position.lerp(target,1-exp(-dt*3.5))
 	camera.fov=lerpf(camera.fov,fov,minf(1,dt*4))
@@ -465,7 +608,7 @@ func build_ui() -> void:
 	charge_bar=ProgressBar.new();charge_bar.show_percentage=false;charge_bar.position=Vector2(18,66);charge_bar.size=Vector2(234,6);charge_bar.add_theme_stylebox_override("fill",skin(Color("f2d883")));info.add_child(charge_bar);charge_bar.hide()
 	var opponent:=Panel.new();opponent.name="Opponent";opponent.mouse_filter=Control.MOUSE_FILTER_IGNORE;opponent.add_theme_stylebox_override("panel",skin(Color(.025,.055,.09,.94)));ui.add_child(opponent)
 	var red_stripe:=ColorRect.new();red_stripe.color=Color("ee6761");red_stripe.size=Vector2(5,62);opponent.add_child(red_stripe)
-	var opposition_label:=text(opponent,"CORAL UNITED   /   4-3-3",14);opposition_label.position=Vector2(18,10)
+	var opposition_label:=text(opponent,"산호 유나이티드   /   4-3-3",14);opposition_label.position=Vector2(18,10);opposition_label.name="OppName"
 	var opposition_hint:=text(opponent,"AWAY  /  CPU",10,Color("94abc6"));opposition_hint.position=Vector2(18,36)
 	radar=Radar.new();radar.game=self;radar.mouse_filter=Control.MOUSE_FILTER_IGNORE;ui.add_child(radar)
 	var help:=text(ui,"방향키 이동 · S 패스 · D 슛 · A 롱패스 · E 쓰루패스\nW 달리기 · Q/Shift 개인기 · Tab 전환 · L 태클",10,Color("d0dbe9"));help.name="Help"
@@ -479,6 +622,7 @@ func build_ui() -> void:
 	difficulty_select=OptionButton.new();difficulty_select.add_item("연습");difficulty_select.add_item("보통");difficulty_select.add_item("도전");difficulty_select.selected=1;difficulty_select.position=Vector2(26,322);difficulty_select.size=Vector2(300,42);difficulty_select.add_theme_font_override("font",FONT);difficulty_select.get_popup().add_theme_font_override("font",FONT);menu.add_child(difficulty_select)
 	start_button=button(menu,"KICK OFF    ↗");start_button.position=Vector2(26,386);start_button.size=Vector2(300,54);start_button.add_theme_stylebox_override("normal",skin(Color("c6f365")));start_button.add_theme_color_override("font_color",Color("172331"));start_button.pressed.connect(start_match)
 	var hint:=text(menu,"C 중계 / 전체 구장 / 가까운 시점 전환",10,Color("91a7c1"));hint.position=Vector2(26,460)
+	var back:=button(menu,"← 표지로");back.position=Vector2(220,22);back.size=Vector2(110,30);back.pressed.connect(go_title)
 	touch_root=Control.new();touch_root.mouse_filter=Control.MOUSE_FILTER_IGNORE;ui.add_child(touch_root);touch_root.hide()
 	for action in ["up","left","down","right","pass","shoot","long","through","tackle","switch","sprint","feint","cut"]:
 		var names={"up":"↑","left":"←","down":"↓","right":"→","pass":"패스","shoot":"슛","tackle":"태클","switch":"전환","sprint":"질주","long":"롱패스","through":"쓰루","feint":"페인트","cut":"방향전환"}
@@ -505,7 +649,9 @@ func layout_ui() -> void:
 	for action in action_buttons:action_buttons[action].position=positions[action]
 func update_hud() -> void:
 	if not score_label:return
-	score_label.text="FOR    %d : %d    COR"%[score[0],score[1]]
+	if season_ui:ui.visible=not season_ui.active()
+	ui.get_node("Opponent/OppName").text="%s   /   4-3-3"%String(away_kit.get("name","산호 유나이티드"))
+	score_label.text="%s   %d : %d   %s"%[home_code(),score[0],score[1],away_code()]
 	time_label.text="%02d:%02d"%[int(ceil(remaining))/60,int(ceil(remaining))%60]
 	if players.size()>controlled:
 		ui.get_node("ViewButton").text=["중계 카메라  C","전체 구장  C","가까운 시점  C"][camera_mode]

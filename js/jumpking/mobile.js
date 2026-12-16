@@ -5,6 +5,9 @@
     const menu = document.getElementById('gameMenu');
     const resume = document.getElementById('resumeBtn');
     const restart = document.getElementById('restartBtn');
+    const campBtn = document.getElementById('campBtn');
+    const titleBtn = document.getElementById('titleBtn');
+    let gameState = 'title';
     const title = document.getElementById('menuTitle');
     const description = document.getElementById('menuDescription');
     const status = document.getElementById('loadStatus');
@@ -27,6 +30,10 @@
     let won = false;
     let installPrompt;
 
+    function focusGame() {
+        frame.focus();
+        try { frame.contentDocument?.getElementById('canvas')?.focus(); } catch { /* cross-origin */ }
+    }
     function send(command) {
         if (typeof frame.contentWindow?.minigameCommand !== 'function') return false;
         frame.contentWindow.minigameCommand(JSON.stringify(command));
@@ -56,21 +63,29 @@
     function openMenu() {
         clearInput();
         send({ type: 'pause', paused: true });
+        updateMenuButtons();
         if (started) {
             title.textContent = won ? '정상 도착!' : '잠시 쉬어가기';
             description.textContent = won ? '축하합니다! 모든 발판을 올랐어요.' : '준비되면 이어서 올라가세요.';
         }
         if (!menu.open) menu.showModal();
     }
+    function updateMenuButtons() {
+        const playing = started && gameState !== 'title' && gameState !== 'ending';
+        restart.hidden = !playing;
+        titleBtn.hidden = !playing;
+        campBtn.hidden = !(playing && gameMode === 'journey');
+    }
+    let gameMode = 'journey';
     function closeMenu() {
         if (!ready) return;
         started = true;
-        restart.hidden = false;
+        updateMenuButtons();
         resume.textContent = '계속하기';
         clearInput();
         menu.close();
         send({ type: 'pause', paused: false });
-        if (!coarse.matches) frame.focus();
+        if (!coarse.matches) focusGame();
     }
     async function enterFullscreen() {
         if (!document.fullscreenElement && shell.requestFullscreen) {
@@ -164,7 +179,8 @@
     window.addEventListener('keydown', event => {
         if (menu.open || !ready || !started || event.ctrlKey || event.metaKey || event.altKey) return;
         if (event.key === 'Escape') { event.preventDefault(); openMenu(); return; }
-        if (event.key === 'r' || event.key === 'R') { event.preventDefault(); restartGame(); return; }
+        if (gameState === 'play' && (event.key === 'r' || event.key === 'R')) { event.preventDefault(); restartGame(); return; }
+        if (gameState === 'play' && (event.key === 'c' || event.key === 'C')) { event.preventDefault(); send({ type: 'warp' }); return; }
         const action = keyActions[event.key];
         if (!action) return;
         event.preventDefault();
@@ -197,6 +213,11 @@
             resume.textContent = started ? '계속하기' : '게임 시작';
             status.textContent = '';
             send({ type: 'pause', paused: menu.open || document.hidden });
+        } else if (event.data.type === 'jumpking-mode') {
+            gameState = event.data.state;
+            gameMode = event.data.mode;
+            if (gameState === 'title' || gameState === 'play') won = false;
+            updateMenuButtons();
         } else if (event.data.type === 'jumpking-menu') {
             openMenu();
         } else if (event.data.type === 'jumpking-state') {
@@ -208,22 +229,18 @@
             if (event.data.won && !won) {
                 won = true;
                 document.getElementById('gameAnnouncement').textContent = '정상에 도착했습니다!';
-                openMenu();
             }
         }
     });
     function restartGame() {
         if (!ready) return;
         clearInput();
-        ready = false;
         won = false;
         started = true;
-        resume.disabled = true;
-        resume.textContent = '게임 불러오는 중…';
-        status.textContent = '';
         menu.close();
+        send({ type: 'pause', paused: false });
         send({ type: 'restart' });
-        if (!coarse.matches) frame.focus();
+        if (!coarse.matches) focusGame();
     }
     document.getElementById('menuBtn').addEventListener('click', openMenu);
     resume.addEventListener('click', () => {
@@ -232,6 +249,8 @@
         if (firstStart && coarse.matches) void enterFullscreen();
     });
     restart.addEventListener('click', restartGame);
+    titleBtn.addEventListener('click', () => { closeMenu(); send({ type: 'title' }); });
+    campBtn.addEventListener('click', () => { closeMenu(); send({ type: 'warp' }); });
     menu.addEventListener('cancel', event => { event.preventDefault(); if (started) closeMenu(); });
     fullscreen.addEventListener('click', async () => {
         clearInput();

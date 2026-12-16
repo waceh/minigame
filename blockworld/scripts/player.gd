@@ -27,6 +27,7 @@ func _input(event):
 			if event.keycode == KEY_E: world.cycle_tool()
 			if event.keycode == KEY_SPACE: jump_requested = true
 			if event.keycode == KEY_F: world.respawn()
+			if event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER: world.next_line()
 	if not world.active: return
 	if event is InputEventMouseMotion and world.mouse_captured():
 		look(event.relative * 0.0024)

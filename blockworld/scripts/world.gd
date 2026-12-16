@@ -38,15 +38,35 @@ var breaking = 0
 var placing = 0
 var pointer_locked = false
 var pointer_callback
+const Story = preload("res://scripts/story.gd")
+var sfx: Node
+var quest = 0
+var wood_total = 0
+var relics_found = [false, false, false, false, false]
+var relic_nodes: Array = []
+var beacon_lit = false
+var beacon_node: Node3D
+var intro_seen = false
+var dialog_queue: Array = []
+var dialog_time = 0.0
+var day_time = 0.0
+var sun: DirectionalLight3D
+var sky_mat: ProceduralSkyMaterial
+var env_settings: Environment
+var music_on = true
 
 func _ready():
 	if OS.has_feature("web"):
 		pointer_callback = JavaScriptBridge.create_callback(_on_pointer_lock)
 		JavaScriptBridge.get_interface("window").blockIslandPointer = pointer_callback
+	sfx = load("res://scripts/sfx.gd").new()
+	add_child(sfx)
 	make_environment()
 	make_material()
 	generate_world()
 	load_edits()
+	make_relics()
+	make_beacon()
 	for x in range(-2, 2):
 		for z in range(-2, 2): rebuild_chunk(Vector2i(x, z))
 	make_player()
@@ -78,7 +98,173 @@ func generate_world():
 					if abs(x) + abs(z) + y < 5:
 						var cell = Vector3i(tree.x + x, base + 3 + y, tree.y + z)
 						if not blocks.has(cell): blocks[cell] = 5
+	# 무너진 등대 터 (3x3 돌 기단)
+	var base_y = terrain_height(Story.BEACON.x, Story.BEACON.y) + 1
+	for x in range(-1, 2):
+		for z in range(-1, 2):
+			blocks[Vector3i(Story.BEACON.x + x, base_y, Story.BEACON.y + z)] = 2
 	spawn = Vector3(0.5, terrain_height(0, 5) + 1.05, 5.5)
+
+# ───── 이야기 · 퀘스트 ─────
+func relic_cell(i: int) -> Vector3i:
+	var r: Vector3i = Story.RELICS[i]
+	var h = terrain_height(r.x, r.z)
+	if r.y == 9: h += 7
+	return Vector3i(r.x, h + 1 + mini(r.y, 0), r.z)
+
+func make_relics():
+	var mesh = BoxMesh.new()
+	mesh.size = Vector3(0.42, 0.42, 0.42)
+	var mat = StandardMaterial3D.new()
+	mat.albedo_color = Color("ffe680")
+	mat.emission_enabled = true
+	mat.emission = Color("ffd84a")
+	mat.emission_energy_multiplier = 2.4
+	for i in range(5):
+		var node = MeshInstance3D.new()
+		node.mesh = mesh
+		node.material_override = mat
+		node.position = Vector3(relic_cell(i)) + Vector3.ONE * 0.5
+		var light = OmniLight3D.new()
+		light.light_color = Color("ffd870")
+		light.omni_range = 4.0
+		light.light_energy = 1.2
+		node.add_child(light)
+		add_child(node)
+		node.visible = not relics_found[i]
+		relic_nodes.append(node)
+
+func beacon_base_y() -> int:
+	return terrain_height(Story.BEACON.x, Story.BEACON.y) + 1
+
+func tower_height() -> int:
+	var best = 0
+	for x in range(-1, 2):
+		for z in range(-1, 2):
+			for y in range(beacon_base_y() + 1, 25):
+				if blocks.has(Vector3i(Story.BEACON.x + x, y, Story.BEACON.y + z)): best = maxi(best, y - beacon_base_y())
+	return best
+
+func make_beacon():
+	beacon_node = Node3D.new()
+	add_child(beacon_node)
+	var orb = MeshInstance3D.new()
+	var sphere = SphereMesh.new()
+	sphere.radius = 0.7
+	sphere.height = 1.4
+	orb.mesh = sphere
+	var mat = StandardMaterial3D.new()
+	mat.albedo_color = Color("fff2b0")
+	mat.emission_enabled = true
+	mat.emission = Color("ffe070")
+	mat.emission_energy_multiplier = 4.0
+	orb.material_override = mat
+	beacon_node.add_child(orb)
+	var beam = MeshInstance3D.new()
+	var box = BoxMesh.new()
+	box.size = Vector3(40, 0.6, 0.6)
+	beam.mesh = box
+	var beam_mat = StandardMaterial3D.new()
+	beam_mat.albedo_color = Color(1, 0.95, 0.6, 0.35)
+	beam_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	beam_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	beam.material_override = beam_mat
+	beam.name = "Beam"
+	beacon_node.add_child(beam)
+	var light = OmniLight3D.new()
+	light.light_color = Color("ffe28a")
+	light.omni_range = 18.0
+	light.light_energy = 2.5
+	beacon_node.add_child(light)
+	beacon_node.visible = beacon_lit
+
+func say(lines: Array):
+	for line in lines: dialog_queue.append(line)
+	if dialog_time <= 0 and not dialog_queue.is_empty(): dialog_time = line_time(dialog_queue[0])
+
+func line_time(line: Array) -> float:
+	return maxf(3.8, String(line[1]).length() * 0.1)
+
+func next_line():
+	if dialog_queue.is_empty(): return
+	dialog_queue.pop_front()
+	dialog_time = line_time(dialog_queue[0]) if not dialog_queue.is_empty() else 0.0
+
+func quest_progress() -> String:
+	if quest >= Story.QUESTS.size(): return "모든 퀘스트 완료!"
+	match Story.QUESTS[quest].id:
+		"wood": return "목재 %d / 3" % mini(wood_total, 3)
+		"tool": return "제작한 도구 %d / 1" % (1 if tools.max() > 0 else 0)
+		"shelter": return "쌓은 블록 %d / 12" % mini(placing, 12)
+		"relics": return "빛의 조각 %d / 5" % relics_found.count(true)
+		"beacon": return "탑 높이 %d / 8" % mini(tower_height(), 8)
+	return ""
+
+func quest_met() -> bool:
+	match Story.QUESTS[quest].id:
+		"wood": return wood_total >= 3
+		"tool": return tools.max() > 0
+		"shelter": return placing >= 12
+		"relics": return not relics_found.has(false)
+		"beacon": return tower_height() >= 8
+	return false
+
+func update_quests():
+	if quest >= Story.QUESTS.size(): return
+	if quest_met():
+		var q: Dictionary = Story.QUESTS[quest]
+		say(q.done)
+		sfx.play("quest")
+		show_message("퀘스트 완료: " + q.title)
+		if q.id == "beacon": light_beacon()
+		quest += 1
+		save_timer = 0.3
+
+func light_beacon():
+	beacon_lit = true
+	beacon_node.visible = true
+	sfx.music("ending")
+
+func nearest_relic() -> int:
+	var best = -1
+	var best_d = 1e9
+	for i in range(5):
+		if relics_found[i]: continue
+		var d = player.position.distance_to(relic_nodes[i].position)
+		if d < best_d:
+			best_d = d
+			best = i
+	return best
+
+func update_relics(dt: float):
+	for i in range(5):
+		var node: MeshInstance3D = relic_nodes[i]
+		if relics_found[i]: continue
+		node.rotation.y += dt * 1.6
+		node.rotation.x += dt * 0.7
+		if active and player.position.distance_to(node.position - Vector3(0, 0.9, 0)) < 1.5:
+			relics_found[i] = true
+			node.visible = false
+			sfx.play("pickup")
+			show_message("빛의 조각을 찾았어요! (%d / 5)" % relics_found.count(true))
+			save_timer = 0.3
+
+func update_sky(dt: float):
+	day_time = fmod(day_time + dt / 300.0, 1.0)
+	var daylight = clampf(0.5 + 0.7 * cos(day_time * TAU), 0.0, 1.0)
+	if not sun: return
+	sun.light_energy = lerpf(0.08, 0.95, daylight)
+	sun.rotation_degrees.x = -20 - 40 * daylight
+	sky_mat.sky_top_color = Color("0b1530").lerp(Color("5c9eca"), daylight)
+	sky_mat.sky_horizon_color = Color("3a3560").lerp(Color("d5e7df"), daylight)
+	sky_mat.ground_horizon_color = sky_mat.sky_horizon_color
+	env_settings.ambient_light_energy = lerpf(0.16, 0.38, daylight)
+	if beacon_lit:
+		beacon_node.position = Vector3(Story.BEACON.x + 0.5, beacon_base_y() + tower_height() + 1.8, Story.BEACON.y + 0.5)
+		beacon_node.get_node("Beam").rotation.y += dt * 0.8
+
+func is_night() -> bool:
+	return cos(day_time * TAU) < -0.2
 
 func make_material():
 	var image = Image.create(16, 16, false, Image.FORMAT_RGB8)
@@ -107,6 +293,8 @@ func make_environment():
 	atmosphere.ground_horizon_color = Color("d5e7df")
 	atmosphere.ground_bottom_color = Color("759ba6")
 	sky.sky_material = atmosphere
+	sky_mat = atmosphere
+	env_settings = settings
 	settings.sky = sky
 	settings.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	settings.ambient_light_color = Color("d6e8f4")
@@ -114,7 +302,7 @@ func make_environment():
 	settings.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	env.environment = settings
 	add_child(env)
-	var sun = DirectionalLight3D.new()
+	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-48, -30, 0)
 	sun.light_color = Color("fff1cd")
 	sun.light_energy = 0.95
@@ -225,6 +413,7 @@ func craft_tool(index: int) -> bool:
 		show_message("목재가 부족해요. 나무 줄기를 먼저 캐세요")
 		return false
 	wood -= TOOL_COSTS[index]
+	sfx.play("craft")
 	tools[index] = TOOL_DURABILITY
 	equipped = index
 	save_timer = 0.8
@@ -253,13 +442,16 @@ func mine_block(cell: Vector3i) -> bool:
 	var kind: int = blocks[cell]
 	var needed = required_hits(kind)
 	if mining_hits < needed:
+		sfx.play("dig", 0.8 + 0.1 * kind)
 		show_message("%s 채굴 %d / %d" % [BLOCK_NAMES[kind], mining_hits, needed])
 		return false
 	mining_hits = 0
 	set_block(cell, -1)
+	sfx.play("break", 0.8 + 0.1 * kind)
 	breaking += 1
 	if kind == 4:
 		wood += 1
+		wood_total += 1
 		show_message("목재 +1 · 보유 %d · C 제작 메뉴" % wood)
 	if equipped > 0:
 		tools[equipped] -= 1
@@ -338,6 +530,12 @@ func _process(dt):
 		save_timer -= dt
 		if save_timer < 0: save_world()
 	message_time = maxf(0, message_time - dt)
+	update_relics(dt)
+	update_quests()
+	update_sky(dt)
+	if dialog_time > 0:
+		dialog_time -= dt
+		if dialog_time <= 0: next_line()
 
 func hit_cell(adjacent: bool) -> Vector3i:
 	var point: Vector3 = target.position + target.normal * (0.02 if adjacent else -0.02)
@@ -361,6 +559,7 @@ func edit_target(place: bool):
 				return
 			wood -= 1
 		set_block(cell, selected)
+		sfx.play("place", 0.9 + 0.05 * selected)
 		placing += 1
 	else:
 		if cell.y <= 0:
@@ -384,7 +583,7 @@ func show_message(text: String):
 func save_world():
 	var file = FileAccess.open(save_path, FileAccess.WRITE)
 	if file:
-		file.store_string(JSON.stringify({"version": 2, "edits": edits, "wood": wood, "tools": tools, "equipped": equipped}))
+		file.store_string(JSON.stringify({"version": 2, "edits": edits, "wood": wood, "tools": tools, "equipped": equipped, "quest": quest, "wood_total": wood_total, "placing": placing, "relics": relics_found, "intro": intro_seen, "day": day_time, "music": music_on}))
 		show_message("월드 저장 완료")
 	else: show_message("저장하지 못했어요. 브라우저 저장 공간을 확인하세요")
 
@@ -399,6 +598,16 @@ func load_edits():
 		for i in range(1, 5): tools[i] = clampi(int(saved_tools[i]), 0, TOOL_DURABILITY)
 	equipped = clampi(int(data.get("equipped", 0)), 0, 4)
 	if tools[equipped] == 0: equipped = 0
+	quest = clampi(int(data.get("quest", 0)), 0, Story.QUESTS.size())
+	wood_total = int(data.get("wood_total", 0))
+	placing = int(data.get("placing", 0))
+	intro_seen = bool(data.get("intro", false))
+	day_time = float(data.get("day", 0.0))
+	music_on = bool(data.get("music", true))
+	var saved_relics = data.get("relics", [])
+	if saved_relics is Array and saved_relics.size() == 5:
+		for i in range(5): relics_found[i] = bool(saved_relics[i])
+	beacon_lit = quest >= Story.QUESTS.size()
 	for key in data.edits:
 		var parts = str(key).split(",")
 		if parts.size() != 3: continue
@@ -411,6 +620,12 @@ func load_edits():
 
 func begin():
 	active = true
+	sfx.set_music_enabled(music_on)
+	if beacon_lit: sfx.music("ending")
+	else: sfx.music("island")
+	if not intro_seen:
+		intro_seen = true
+		say(Story.INTRO)
 	if not hud.mobile:
 		if OS.has_feature("web"): JavaScriptBridge.eval("window.blockIslandSetCapture(true)")
 		else: Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
@@ -446,3 +661,13 @@ func _on_pointer_lock(args: Array):
 
 func mouse_captured() -> bool:
 	return pointer_locked or (not OS.has_feature("web") and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED)
+
+func toggle_music():
+	music_on = not music_on
+	sfx.set_music_enabled(music_on)
+	if music_on: sfx.music("ending" if beacon_lit else "island")
+	save_timer = 0.3
+
+func reset_island():
+	if FileAccess.file_exists(save_path): DirAccess.remove_absolute(save_path)
+	get_tree().reload_current_scene()

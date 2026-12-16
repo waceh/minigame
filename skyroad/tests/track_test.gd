@@ -4,7 +4,7 @@ const Track = preload("res://scripts/track.gd")
 
 func _initialize() -> void:
 	var track = Track.new()
-	assert(track.level_count() == 3)
+	assert(track.level_count() == 6)
 	assert(track.length(0) == 384)
 	assert(track.length(1) == 432)
 	assert(track.length(2) == 480)

@@ -119,7 +119,7 @@ func build_ui() -> void:
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 12)
 	page.add_child(header)
-	var home := button("← 목록", go_home)
+	var home := button("← 1인용", go_home)
 	home.add_theme_font_size_override("font_size", 16)
 	header.add_child(home)
 	var title := label("카드 맞추기", 26, GOLD)
@@ -451,6 +451,7 @@ func share_invite() -> void:
 		status_label.text = "방 코드를 복사했어요. 친구에게 보내 주세요."
 
 func go_home() -> void:
-	if OS.has_feature("web"):
-		JavaScriptBridge.eval("window.parent.location.href = new URL('index.html', window.parent.location.href).href")
-	else: get_tree().quit()
+	if socket:
+		intentional_close = true
+		socket.close()
+	get_tree().change_scene_to_file("res://main.tscn")
