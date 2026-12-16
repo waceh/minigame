@@ -18,6 +18,9 @@ var impact_ring := 0.0
 var trail_timer := 0.0
 var was_on_floor := false
 var particles: Array[Dictionary] = []
+var shadow_dist := -1.0
+var blink_t := 2.0
+var fall_speed := 0.0
 
 func _ready() -> void:
 	var shape := RectangleShape2D.new()
@@ -80,6 +83,19 @@ func _physics_process(delta: float) -> void:
 				velocity.x = -incoming_x * 0.35
 				spawn_particles(6, Color("b2c7e5"), 0.8)
 				break
+	# 발밑 그림자: 아래 발판까지 거리
+	shadow_dist = -1.0
+	var space := get_world_2d().direct_space_state
+	if space:
+		var q := PhysicsRayQueryParameters2D.create(global_position + Vector2(0, 14), global_position + Vector2(0, 340))
+		q.exclude = [get_rid()]
+		var hit := space.intersect_ray(q)
+		if hit:
+			shadow_dist = float(hit.position.y) - (global_position.y + 15.0)
+	fall_speed = velocity.y if not is_on_floor() else 0.0
+	blink_t -= delta
+	if blink_t < -0.12:
+		blink_t = randf_range(2.0, 4.5)
 	position.x = clampf(position.x, 12.0, 948.0)
 	if position.x <= 12.0 or position.x >= 948.0:
 		velocity.x = 0.0
@@ -122,11 +138,36 @@ func _draw() -> void:
 		draw_circle(to_local(Vector2(particle["position"])), float(particle["radius"]), particle_color)
 	var charge_ratio: float = charge_time / JumpMath.MAX_CHARGE
 	var compression := 6.0 * charge_ratio
+	# 그림자
+	if shadow_dist >= 0.0:
+		var k := clampf(1.0 - shadow_dist / 320.0, 0.0, 1.0)
+		var sw := 13.0 * (0.4 + 0.6 * k) + compression * 0.6
+		var sy := 15.0 + shadow_dist
+		var pts := PackedVector2Array()
+		for i in 16:
+			var a := TAU * i / 16.0
+			pts.append(Vector2(cos(a) * sw, sy + sin(a) * sw * 0.28))
+		draw_colored_polygon(pts, Color(0, 0, 0, 0.28 * k))
+	# 빠르게 떨어질 때 속도선
+	if fall_speed > 520.0:
+		var a2 := clampf((fall_speed - 520.0) / 400.0, 0.0, 1.0) * 0.5
+		for i in 4:
+			var x := -14.0 + i * 9.0 + sin(effect_time * 40.0 + i) * 2.0
+			draw_line(Vector2(x, -30.0 - i % 2 * 6.0), Vector2(x, -52.0 - i % 2 * 10.0), Color(1, 1, 1, a2), 1.5)
 	if charging:
 		var pulse := 0.5 + 0.5 * sin(effect_time * 12.0)
+		var full := charge_ratio >= 0.999
 		draw_circle(Vector2.ZERO, 22.0 + pulse * 3.0, Color(1.0, 0.8, 0.35, 0.08 + charge_ratio * 0.16))
-		draw_rect(Rect2(-19, -42, 38, 5), Color("344965"))
-		draw_rect(Rect2(-18, -41, 36.0 * charge_ratio, 3), Color("ffd56d"))
+		# 충전 링
+		draw_arc(Vector2(0, 2), 25, -PI / 2, -PI / 2 + TAU * charge_ratio, 32, Color(1, 0.84, 0.43, 0.25), 6)
+		draw_arc(Vector2(0, 2), 25, -PI / 2, -PI / 2 + TAU * charge_ratio, 32, Color("fff0b0") if full else Color("ffd56d"), 2.5)
+		if full:
+			draw_arc(Vector2(0, 2), 28 + pulse * 3.0, 0, TAU, 32, Color(1, 0.95, 0.7, 0.5 * pulse), 1.5)
+		# 모이는 빛 알갱이
+		for i in 5:
+			var ph := fmod(effect_time * 1.6 + i * 0.2, 1.0)
+			var ang := i * 1.256 + effect_time
+			draw_circle(Vector2.from_angle(ang) * (34.0 * (1.0 - ph)) + Vector2(0, 2), 1.6, Color(1, 0.9, 0.6, ph * charge_ratio))
 	if launch_flash > 0.0:
 		draw_circle(Vector2(0, 8), 24.0 + (1.0 - launch_flash) * 10.0, Color(1.0, 0.86, 0.52, launch_flash * 0.22))
 	if impact_ring > 0.0:
@@ -138,10 +179,18 @@ func _draw() -> void:
 	var eyes := Color("211c1b")
 	var face_x := facing * 2.0
 	var expression := _expression_state()
-	var tail_x := -facing * 14.0
-	draw_circle(Vector2(tail_x, head_y + 7), 7.0, outline)
-	draw_circle(Vector2(tail_x, head_y + 6), 5.5, fur)
-	draw_circle(Vector2(tail_x - facing * 1.5, head_y + 4), 2.5, cream)
+	var walking := is_on_floor() and absf(velocity.x) > 5.0 and not charging
+	if walking:
+		head_y -= absf(sin(effect_time * 14.0)) * 2.0
+	if charging and charge_ratio >= 0.999:
+		head_y += sin(effect_time * 60.0) * 0.6
+	var tail_x := -facing * (14.0 + sin(effect_time * 3.0) * 1.5)
+	var tail_lift := sin(effect_time * 3.0) * 2.0 - (velocity.y * 0.006 if not is_on_floor() else 0.0)
+	draw_circle(Vector2(tail_x, head_y + 7 + tail_lift * 0.3), 7.5, outline)
+	draw_circle(Vector2(tail_x - facing * 3, head_y + 2 + tail_lift), 6.0, outline)
+	draw_circle(Vector2(tail_x, head_y + 6 + tail_lift * 0.3), 6.0, fur)
+	draw_circle(Vector2(tail_x - facing * 3, head_y + 2 + tail_lift), 4.8, fur)
+	draw_circle(Vector2(tail_x - facing * 5, head_y - 1 + tail_lift), 3.0, cream)
 	draw_circle(Vector2(0, head_y + 8), 12.5, outline)
 	draw_circle(Vector2(0, head_y + 7), 11.5, fur)
 	draw_circle(Vector2(0, head_y + 9), 7.0, cream)
@@ -157,13 +206,13 @@ func _draw() -> void:
 	draw_circle(Vector2(face_x + facing * 2, head_y + 5), 5.0, cream)
 	var near_eye := Vector2(facing * 5, head_y - 5)
 	var far_eye := Vector2(-facing * 5, head_y - 5)
-	var mouth := Vector2(face_x + facing * 3, head_y + 6)
+	var mouth := Vector2(face_x + facing * 4, head_y + 7)
 	if expression == "jumping":
 		draw_arc(near_eye + Vector2(0, 1), 2.3, PI, TAU, 8, eyes, 1.5)
 		draw_arc(far_eye + Vector2(0, 1), 2.3, PI, TAU, 8, eyes, 1.5)
 		draw_circle(Vector2(face_x - facing * 6, head_y + 3), 1.4, Color("f2a5a0"))
-		draw_circle(mouth, 2.7, eyes)
-		draw_circle(mouth + Vector2(0, 1), 1.1, Color("f19c9c"))
+		draw_circle(mouth, 1.9, Color("5a2a24"))
+		draw_circle(mouth + Vector2(0, 0.8), 1.0, Color("f19c9c"))
 	elif expression == "falling":
 		for eye in [near_eye, far_eye]:
 			draw_line(eye + Vector2(-2, -1), eye + Vector2(2, 1), eyes, 1.7)
@@ -171,6 +220,10 @@ func _draw() -> void:
 		draw_line(mouth + Vector2(-3, 0), mouth + Vector2(-1, -1), eyes, 1.5)
 		draw_line(mouth + Vector2(-1, -1), mouth + Vector2(1, 1), eyes, 1.5)
 		draw_line(mouth + Vector2(1, 1), mouth + Vector2(3, 0), eyes, 1.5)
+	elif blink_t < 0.0:
+		draw_line(near_eye + Vector2(-2, 0), near_eye + Vector2(2, 0), eyes, 1.4)
+		draw_line(far_eye + Vector2(-2, 0), far_eye + Vector2(2, 0), eyes, 1.4)
+		draw_line(mouth + Vector2(-2, 0), mouth + Vector2(2, 0), eyes, 1.0)
 	else:
 		draw_circle(near_eye, 2.0, eyes)
 		draw_circle(far_eye, 2.0, eyes)
@@ -178,7 +231,12 @@ func _draw() -> void:
 		draw_circle(far_eye + Vector2(facing * 0.5, -0.7), 0.7, Color.WHITE)
 		draw_line(mouth + Vector2(-2, 0), mouth, eyes, 1.0)
 		draw_line(mouth, mouth + Vector2(2, 0), eyes, 1.0)
-	draw_circle(Vector2(face_x + facing * 6, head_y + 2), 1.8, eyes)
+	draw_circle(Vector2(face_x + facing * 7, head_y + 2), 1.7, eyes)
+	draw_circle(Vector2(face_x + facing * 6.6, head_y + 1.4), 0.6, Color(1, 1, 1, 0.6))
 	for side in [-1.0, 1.0]:
-		draw_circle(Vector2(side * 6, 12 + compression * 0.3), 4.0, outline)
-		draw_circle(Vector2(side * 6, 11 + compression * 0.3), 3.5, cream)
+		var step := sin(effect_time * 14.0 + (0.0 if side < 0 else PI)) * 2.0 if walking else 0.0
+		var foot := Vector2(side * 6 + step * facing * 0.5, 12 + compression * 0.3 - maxf(0.0, step))
+		draw_circle(foot, 4.0, outline)
+		draw_circle(foot + Vector2(0, -1), 3.5, cream)
+	# 볼 홍조
+	draw_circle(Vector2(face_x + facing * 9, head_y + 1), 1.8, Color(1, 0.55, 0.55, 0.35))

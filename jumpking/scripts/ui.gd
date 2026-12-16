@@ -124,9 +124,27 @@ func shadow_text(s: String, p: Vector2, size: int, col: Color, font: Font = null
 	text(s, p + Vector2(2, 2), size, Color(0, 0, 0, 0.5), font, align, w)
 	text(s, p, size, col, font, align, w)
 
+func rbox(r: Rect2, bg: Color, border := Color(0, 0, 0, 0), radius := 10, bw := 0, shadow := 0.0) -> void:
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = bg
+	sb.set_corner_radius_all(radius)
+	sb.anti_aliasing = true
+	if bw > 0:
+		sb.border_color = border
+		sb.set_border_width_all(bw)
+	if shadow > 0.0:
+		sb.shadow_color = Color(0, 0, 0, shadow)
+		sb.shadow_size = 10
+		sb.shadow_offset = Vector2(0, 4)
+	draw_style_box(sb, r)
+
 func panel(r: Rect2, col := Color(0.06, 0.1, 0.18, 0.85), border := Color("f7d78c")) -> void:
-	draw_rect(r, col)
-	draw_rect(r, Color(border, 0.6), false, 2.0)
+	rbox(r, col, Color(border, 0.45), 14, 2, 0.35)
+	# 안쪽 하이라이트 줄
+	draw_line(r.position + Vector2(16, 3), Vector2(r.end.x - 16, r.position.y + 3), Color(1, 1, 1, 0.08), 1.5)
+	# 모서리 장식
+	for c in [r.position + Vector2(10, 10), Vector2(r.end.x - 10, r.position.y + 10), Vector2(r.position.x + 10, r.end.y - 10), r.end - Vector2(10, 10)]:
+		draw_colored_polygon(PackedVector2Array([c + Vector2(0, -3), c + Vector2(3, 0), c + Vector2(0, 3), c + Vector2(-3, 0)]), Color(border, 0.6))
 
 func _draw() -> void:
 	if game == null:
@@ -145,27 +163,72 @@ func fmt_time(sec: float) -> String:
 	var s := int(sec)
 	return "%d:%02d:%02d" % [s / 3600, (s / 60) % 60, s % 60] if s >= 3600 else "%d:%02d" % [s / 60, s % 60]
 
+func stat_icon(kind: String, c: Vector2, col: Color) -> void:
+	match kind:
+		"star":
+			var pts := PackedVector2Array()
+			for k in 10:
+				pts.append(c + Vector2.from_angle(-PI / 2 + k * TAU / 10) * (6.0 if k % 2 == 0 else 2.6))
+			draw_colored_polygon(pts, col)
+		"clock":
+			draw_arc(c, 5, 0, TAU, 16, col, 1.5)
+			draw_line(c, c + Vector2(0, -3.5), col, 1.5)
+			draw_line(c, c + Vector2(2.5, 0), col, 1.5)
+		"up":
+			draw_line(c + Vector2(0, 5), c + Vector2(0, -4), col, 2)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-4, -1), c + Vector2(0, -6), c + Vector2(4, -1)]), col)
+		"down":
+			draw_line(c + Vector2(0, -5), c + Vector2(0, 4), col, 2)
+			draw_colored_polygon(PackedVector2Array([c + Vector2(-4, 1), c + Vector2(0, 6), c + Vector2(4, 1)]), col)
+
 func draw_hud(size: Vector2) -> void:
 	var run: Dictionary = game.run
 	var z: int = game.zone_of(game.player.position.y)
 	var top := 12.0
+	var box_h := 62.0
 	if not game.embedded_shell:
-		shadow_text("%d m" % game.best_height, Vector2(20, 40), 26, Color("f7e8bb"), BOLD)
-		top = 50.0
-	shadow_text(game.Story.ZONES[z].name, Vector2(20, top + 18), 15, Color("c5e0e8"))
-	shadow_text("★ %d/%d   시간 %s   점프 %d   낙하 %d" % [run.stars.size(), game.STARS.size(), fmt_time(float(run.time)), int(run.jumps), int(run.falls)], Vector2(20, top + 40), 14, Color("f7e8bb"))
-	# 오른쪽 진행 막대
-	var bar := Rect2(size.x - 26, 20, 8, size.y - 40)
-	draw_rect(bar, Color(0, 0, 0, 0.35))
+		box_h = 104.0
+	rbox(Rect2(12, 12, 268, box_h), Color(0.04, 0.06, 0.12, 0.45), Color(1, 1, 1, 0.10), 12, 1)
+	if not game.embedded_shell:
+		shadow_text("%d" % game.best_height, Vector2(26, 50), 30, Color("fff3d6"), BOLD)
+		var mw := BOLD.get_string_size("%d" % game.best_height, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
+		text("m", Vector2(30 + mw, 50), 16, Color("f7d78c"), BOLD)
+		top = 54.0
+	var zc := Color(game.Story.ZONES[z].edge)
+	draw_circle(Vector2(30, top + 13), 4, zc)
+	shadow_text(game.Story.ZONES[z].name, Vector2(40, top + 18), 14, Color("dfeaf2"), BOLD)
+	# 통계 줄 (작은 아이콘)
+	var sx := 26.0
+	var sy := top + 42
+	var stats := [["star", "%d/%d" % [run.stars.size(), game.STARS.size()], Color("ffe27a")], ["clock", fmt_time(float(run.time)), Color("a8d8ff")], ["up", str(int(run.jumps)), Color("b8f0b0")], ["down", str(int(run.falls)), Color("ffa090")]]
+	for st in stats:
+		stat_icon(st[0], Vector2(sx + 5, sy - 5), st[2])
+		text(st[1], Vector2(sx + 15, sy), 13, Color("eef2f8"), FONT)
+		sx += 20 + FONT.get_string_size(st[1], HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 14
+	# 오른쪽 진행 막대 (구역별 색)
+	var bar := Rect2(size.x - 24, 24, 6, size.y - 48)
+	rbox(bar.grow(3), Color(0, 0, 0, 0.35), Color(0, 0, 0, 0), 6)
 	var total: float = 500.0 - game.PLATFORMS[-1].position.y
-	for k in range(1, game.COURSE_TIERS):
-		var yy: float = bar.end.y - bar.size.y * (k * game.TIER_HEIGHT) / total
-		draw_line(Vector2(bar.position.x - 4, yy), Vector2(bar.end.x + 4, yy), Color(1, 1, 1, 0.5), 1)
+	for k in game.COURSE_TIERS:
+		var r0: float = clampf(k * game.TIER_HEIGHT / total, 0, 1)
+		var r1: float = clampf((k + 1) * game.TIER_HEIGHT / total, 0, 1)
+		if k == game.COURSE_TIERS - 1:
+			r1 = 1.0
+		var seg := Rect2(bar.position.x, bar.end.y - bar.size.y * r1, bar.size.x, bar.size.y * (r1 - r0) - 2)
+		draw_rect(seg, Color(game.Story.ZONES[k].edge, 0.28))
 	var best_ratio: float = clampf(game.best_height * 10.0 / total, 0, 1)
 	var now_ratio: float = clampf((500.0 - game.player.position.y) / total, 0, 1)
-	draw_rect(Rect2(bar.position.x, bar.end.y - bar.size.y * best_ratio, bar.size.x, bar.size.y * best_ratio), Color(1, 0.84, 0.43, 0.35))
-	draw_circle(Vector2(bar.get_center().x, bar.end.y - bar.size.y * now_ratio), 6, Color("ff9a4a"))
-	draw_circle(Vector2(bar.get_center().x, bar.position.y), 5, Color("e0483a"))
+	draw_rect(Rect2(bar.position.x, bar.end.y - bar.size.y * best_ratio, bar.size.x, bar.size.y * best_ratio), Color(1, 0.84, 0.43, 0.55))
+	var by := bar.end.y - bar.size.y * best_ratio
+	draw_line(Vector2(bar.position.x - 5, by), Vector2(bar.end.x + 5, by), Color("ffd56d"), 2)
+	var np := Vector2(bar.get_center().x, bar.end.y - bar.size.y * now_ratio)
+	draw_circle(np, 9, Color(1, 0.6, 0.3, 0.25))
+	draw_circle(np, 6, Color("ff9a4a"))
+	draw_circle(np, 2.5, Color("fff3d6"))
+	# 꼭대기 목도리 표시
+	var tp := Vector2(bar.get_center().x, bar.position.y - 2)
+	draw_circle(tp, 7, Color("e0483a"))
+	draw_line(tp + Vector2(-3, 0), tp + Vector2(3, 0), Color("fff3e0"), 2)
 	if game.mode == "journey" and int(run.camp) > 0 and game.state == "play":
 		text("C 캠프로 돌아가기" if not game.embedded_shell else "", Vector2(20, size.y - 16), 12, Color(1, 1, 1, 0.5))
 	if game.mode == "classic":
@@ -173,9 +236,20 @@ func draw_hud(size: Vector2) -> void:
 	# 배너와 낙하 대사
 	if game.banner_t > 0:
 		var a := clampf(game.banner_t, 0, 1) * clampf((3.0 - game.banner_t) * 3, 0, 1)
-		var r := Rect2(size.x / 2 - 220, 70, 440, 54)
-		draw_rect(r, Color(0.05, 0.08, 0.15, 0.7 * a))
-		text(game.banner, Vector2(r.position.x, r.position.y + 36), 24, Color(1, 0.9, 0.6, a), BOLD, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
+		var slide := (1.0 - clampf((3.0 - game.banner_t) * 3, 0, 1)) * -12.0
+		var r := Rect2(size.x / 2 - 230, 74 + slide, 460, 58)
+		var mid := r.get_center()
+		draw_polygon(PackedVector2Array([Vector2(r.position.x, r.position.y), Vector2(mid.x, r.position.y), Vector2(mid.x, r.end.y), Vector2(r.position.x, r.end.y)]),
+			PackedColorArray([Color(0.04, 0.06, 0.12, 0), Color(0.04, 0.06, 0.12, 0.72 * a), Color(0.04, 0.06, 0.12, 0.72 * a), Color(0.04, 0.06, 0.12, 0)]))
+		draw_polygon(PackedVector2Array([Vector2(mid.x, r.position.y), Vector2(r.end.x, r.position.y), Vector2(r.end.x, r.end.y), Vector2(mid.x, r.end.y)]),
+			PackedColorArray([Color(0.04, 0.06, 0.12, 0.72 * a), Color(0.04, 0.06, 0.12, 0), Color(0.04, 0.06, 0.12, 0), Color(0.04, 0.06, 0.12, 0.72 * a)]))
+		var lw := 170.0
+		draw_line(Vector2(mid.x - lw, r.position.y + 6), Vector2(mid.x + lw, r.position.y + 6), Color(1, 0.84, 0.5, 0.5 * a), 1)
+		draw_line(Vector2(mid.x - lw, r.end.y - 6), Vector2(mid.x + lw, r.end.y - 6), Color(1, 0.84, 0.5, 0.5 * a), 1)
+		for sx2 in [-1.0, 1.0]:
+			var d := Vector2(mid.x + sx2 * (lw + 8), r.position.y + 6)
+			draw_colored_polygon(PackedVector2Array([d + Vector2(0, -3), d + Vector2(3, 0), d + Vector2(0, 3), d + Vector2(-3, 0)]), Color(1, 0.84, 0.5, 0.7 * a))
+		text(game.banner, Vector2(r.position.x, r.position.y + 38), 25, Color(1, 0.93, 0.72, a), BOLD, HORIZONTAL_ALIGNMENT_CENTER, r.size.x)
 	if game.fall_t > 0:
 		var a2 := clampf(game.fall_t, 0, 1)
 		text(game.fall_text, Vector2(0, size.y * 0.32 + 2), 22, Color(0, 0, 0, 0.5 * a2), BOLD, HORIZONTAL_ALIGNMENT_CENTER, size.x)
@@ -258,62 +332,70 @@ func draw_sky(size: Vector2) -> void:
 		draw_circle(p, rng.randf_range(0.6, 1.8), Color(1, 1, 0.9, 0.3 + 0.5 * absf(sin(t * rng.randf_range(0.5, 2) + i))))
 
 func draw_title(size: Vector2) -> void:
-	draw_sky(size)
-	# 멀리 보이는 하늘 탑
-	var cx := size.x * 0.72
-	for k in 14:
-		var y := size.y - 40 - k * 38
-		var w := 90.0 - k * 4
-		var off := sin(k * 1.7) * 60
-		draw_rect(Rect2(cx + off - w / 2, y, w, 10), Color(0.25, 0.2, 0.35, 0.9 - k * 0.03))
-		draw_rect(Rect2(cx + off - w / 2, y, w, 3), Color(1, 0.84, 0.5, 0.5))
-	# 꼭대기에 걸린 목도리
-	var top := Vector2(cx + sin(13 * 1.7) * 60, size.y - 40 - 13 * 38)
-	var sway := sin(t * 2.2) * 8
-	draw_polyline(PackedVector2Array([top + Vector2(0, -2), top + Vector2(20 + sway, -30), top + Vector2(50 + sway * 1.5, -24), top + Vector2(80 + sway * 2, -40)]), Color("e0483a"), 9)
-	draw_circle(top + Vector2(0, -12), 30 + sin(t * 3) * 4, Color(1, 0.9, 0.5, 0.12))
-	# 구름
-	for i in 6:
-		var x := fposmod(i * 230.0 + t * (12 + i * 3), size.x + 300) - 150
-		var y := size.y * (0.55 + 0.07 * (i % 3))
-		for k in 4:
-			draw_circle(Vector2(x + k * 34, y + sin(k) * 8), 30, Color(1, 0.92, 0.88, 0.3))
-	# 땅과 콩이
-	draw_rect(Rect2(0, size.y - 40, size.x, 40), Color("2a3a2a"))
-	var fox := Vector2(size.x * 0.72 - 140, size.y - 40)
-	var hop := absf(sin(t * 2.5)) * 10
-	draw_circle(fox + Vector2(-18, -14 - hop), 9, Color("d99052"))
-	draw_circle(fox + Vector2(0, -16 - hop), 14, Color("d99052"))
-	draw_circle(fox + Vector2(0, -36 - hop), 13, Color("d99052"))
-	for side in [-1.0, 1.0]:
-		draw_colored_polygon(PackedVector2Array([fox + Vector2(side * 4, -46 - hop), fox + Vector2(side * 10, -60 - hop), fox + Vector2(side * 13, -42 - hop)]), Color("70452e"))
-	draw_circle(fox + Vector2(4, -32 - hop), 6, Color("fff0d6"))
-	draw_circle(fox + Vector2(5, -39 - hop), 2, Color("211c1b"))
-	# 제목
-	var title_x := 60.0
-	shadow_text("SKY STEPS", Vector2(title_x, 70), 16, Color("f7d78c"), BOLD)
-	text("하늘 발판", Vector2(title_x + 4, 140 + 4), 64, Color(0, 0, 0, 0.4), BOLD)
-	text("하늘 발판", Vector2(title_x, 140), 64, Color("fff3d6"), BOLD)
-	shadow_text("콩이의 목도리", Vector2(title_x + 4, 180), 24, Color("ffb090"), BOLD)
+	# 배경은 실제 게임 세계(카메라가 천천히 탑을 오르내림). 왼쪽만 어둡게 깔아 글씨를 읽기 쉽게.
+	var scrim_w := minf(size.x, 560.0)
+	draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(scrim_w, 0), Vector2(scrim_w, size.y), Vector2(0, size.y)]),
+		PackedColorArray([Color(0.03, 0.04, 0.1, 0.78), Color(0.03, 0.04, 0.1, 0.0), Color(0.03, 0.04, 0.1, 0.0), Color(0.03, 0.04, 0.1, 0.78)]))
+	draw_polygon(PackedVector2Array([Vector2(0, size.y - 120), Vector2(size.x, size.y - 120), size, Vector2(0, size.y)]),
+		PackedColorArray([Color(0, 0, 0, 0), Color(0, 0, 0, 0), Color(0, 0, 0, 0.35), Color(0, 0, 0, 0.35)]))
+	# 제목 로고
+	var title_x := 56.0
+	var y0 := 64.0
+	var glow := 0.5 + 0.5 * sin(t * 1.6)
+	text("SKY STEPS", Vector2(title_x + 20, y0), 14, Color(1, 0.86, 0.55, 0.85), BOLD)
+	var sw := BOLD.get_string_size("SKY STEPS", HORIZONTAL_ALIGNMENT_LEFT, -1, 14).x
+	for dx in [title_x + 8, title_x + 32 + sw]:
+		var d := Vector2(dx, y0 - 5)
+		draw_colored_polygon(PackedVector2Array([d + Vector2(0, -5), d + Vector2(2, -1), d + Vector2(5, 0), d + Vector2(2, 1), d + Vector2(0, 5), d + Vector2(-2, 1), d + Vector2(-5, 0), d + Vector2(-2, -1)]), Color(1, 0.86, 0.55, 0.85))
+	for o in [Vector2(0, 5), Vector2(0, 3)]:
+		text("하늘 발판", Vector2(title_x, y0 + 66) + o, 68, Color(0.12, 0.06, 0.2, 0.55), BOLD)
+	for d in [Vector2(-2, 0), Vector2(2, 0), Vector2(0, -2), Vector2(0, 2)]:
+		text("하늘 발판", Vector2(title_x, y0 + 66) + d, 68, Color("5a2e4a"), BOLD)
+	text("하늘 발판", Vector2(title_x, y0 + 66), 68, Color("fff6e0"), BOLD)
+	text("하늘 발판", Vector2(title_x, y0 + 66), 68, Color(1, 0.85, 0.55, 0.15 + glow * 0.12), BOLD)
+	# 부제 리본
+	var rib := Rect2(title_x, y0 + 84, 176, 30)
+	draw_colored_polygon(PackedVector2Array([rib.position + Vector2(-8, 4), rib.position, Vector2(rib.end.x, rib.position.y), Vector2(rib.end.x + 10, rib.position.y + 15), Vector2(rib.end.x, rib.end.y), rib.position + Vector2(0, 30)]), Color("c0483a"))
+	draw_line(rib.position + Vector2(0, 3), Vector2(rib.end.x, rib.position.y + 3), Color(1, 1, 1, 0.25), 1)
+	text("콩이의 목도리", rib.position + Vector2(14, 22), 17, Color("fff3e0"), BOLD)
+	# 펄럭이는 목도리 장식
+	var sp := Vector2(rib.end.x + 22, rib.position.y + 15)
+	var pts := PackedVector2Array()
+	for k in 12:
+		pts.append(sp + Vector2(k * 6, sin(t * 3.0 + k * 0.6) * (1.0 + k * 0.5)))
+	draw_polyline(pts, Color("e0483a"), 6, true)
+	for k in [3, 7]:
+		draw_line(pts[k] + Vector2(0, -3), pts[k] + Vector2(0, 3), Color("fff3e0"), 2)
 	match title_page:
-		"main": draw_title_menu(Vector2(title_x, 222))
-		"records": draw_records(Vector2(title_x, 222))
-		"help": draw_help(Vector2(title_x, 222))
+		"main": draw_title_menu(Vector2(title_x, y0 + 140))
+		"records": draw_records(Vector2(title_x, y0 + 140))
+		"help": draw_help(Vector2(title_x, y0 + 140))
+	# 현재 보이는 구역 이름 (카메라 위치)
+	var cam: Camera2D = game.get_viewport().get_camera_2d()
+	if cam:
+		var z: int = game.zone_of(cam.get_screen_center_position().y)
+		var zname: String = game.Story.ZONES[z].name
+		text(zname, Vector2(0, size.y - 22), 13, Color(1, 1, 1, 0.55), FONT, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 24)
 
 func draw_title_menu(p: Vector2) -> void:
 	var items := title_items()
 	title_index = clampi(title_index, 0, items.size() - 1)
 	for i in items.size():
-		var r := Rect2(p.x, p.y + i * 38, 330, 32)
+		var r := Rect2(p.x, p.y + i * 42, 300, 36)
 		var sel := i == title_index
 		var it: Array = items[i]
 		var locked: bool = it[1] == "locked"
-		draw_rect(r, Color(0.35, 0.27, 0.15, 0.92) if sel else Color(0.07, 0.09, 0.17, 0.85))
 		if sel:
-			draw_rect(Rect2(r.position, Vector2(4, r.size.y)), Color("ffd56d"))
-		text(("▶ " if sel else "   ") + String(it[0]), r.position + Vector2(12, 22), 17, Color(1, 1, 1, 0.4) if locked else (Color("fff3d6") if sel else Color("c8d4e4")), BOLD if sel else FONT)
+			var pulse := 0.5 + 0.5 * sin(t * 4)
+			rbox(r.grow(2), Color(1, 0.84, 0.43, 0.10 + pulse * 0.08), Color(0, 0, 0, 0), 12)
+			rbox(r, Color(0.98, 0.84, 0.52, 0.96), Color("fff3d6"), 10, 2, 0.35)
+			draw_colored_polygon(PackedVector2Array([r.position + Vector2(14, 12), r.position + Vector2(22, 18), r.position + Vector2(14, 24)]), Color("5a2e4a"))
+			text(String(it[0]), r.position + Vector2(32, 24), 17, Color("3a1e30"), BOLD)
+		else:
+			rbox(r, Color(0.06, 0.08, 0.16, 0.72), Color(1, 1, 1, 0.12), 10, 1)
+			text(String(it[0]), r.position + Vector2(18, 24), 16, Color(1, 1, 1, 0.38) if locked else Color("dfe6f2"), FONT)
 		buttons.append([r, it[1], it[2], i])
-	text("↑↓ 선택 · 스페이스 결정", Vector2(p.x, p.y + items.size() * 38 + 18), 12, Color(1, 1, 1, 0.5))
+	text("↑↓ 선택   ·   스페이스 / 클릭 결정", Vector2(p.x + 2, p.y + items.size() * 42 + 16), 12, Color(1, 1, 1, 0.5))
 
 func draw_records(p: Vector2) -> void:
 	var r := Rect2(p.x, p.y, 420, 250)
@@ -330,7 +412,7 @@ func draw_records(p: Vector2) -> void:
 		y += 70
 	text("총 완주  %d회" % int(game.data.clears), Vector2(r.position.x + 20, y + 4), 14, Color("ffb090"))
 	var back := Rect2(r.position.x, r.end.y + 10, 120, 32)
-	draw_rect(back, Color(1, 0.84, 0.43, 0.25))
+	rbox(back, Color(1, 0.84, 0.43, 0.25), Color(1, 0.84, 0.43, 0.6), 10, 1)
 	text("◀ 돌아가기", back.position + Vector2(14, 22), 15, Color("fff3d6"), BOLD)
 	buttons.append([back, "back", "", 0])
 
@@ -350,12 +432,12 @@ func draw_help(p: Vector2) -> void:
 	for i in lines.size():
 		text(lines[i], r.position + Vector2(20, 70 + i * 28), 15, Color("dfe8f4"))
 	var back := Rect2(r.position.x, r.end.y + 10, 120, 32)
-	draw_rect(back, Color(1, 0.84, 0.43, 0.25))
+	rbox(back, Color(1, 0.84, 0.43, 0.25), Color(1, 0.84, 0.43, 0.6), 10, 1)
 	text("◀ 돌아가기", back.position + Vector2(14, 22), 15, Color("fff3d6"), BOLD)
 	buttons.append([back, "back", "", 0])
 
 func draw_ending(size: Vector2) -> void:
-	draw_sky(size)
+	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.02, 0.08, 0.55))
 	var a := clampf(ending_t, 0, 1)
 	text("정상 도착!", Vector2(0, 90), 48, Color(1, 0.95, 0.8, a), BOLD, HORIZONTAL_ALIGNMENT_CENTER, size.x)
 	text("콩이는 할머니의 목도리를 되찾았어요", Vector2(0, 128), 18, Color(1, 0.8, 0.7, a), FONT, HORIZONTAL_ALIGNMENT_CENTER, size.x)
