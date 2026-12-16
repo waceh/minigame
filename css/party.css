@@ -1,0 +1,39 @@
+/* 사다리 타기 · 룰렛 뽑기 공용 스타일 */
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100dvh; color: #f4f1ff; font-family: system-ui, -apple-system, 'Apple SD Gothic Neo', sans-serif;
+    background: radial-gradient(ellipse at top, #3b2d7a 0%, #1a1438 55%, #0e0b22 100%); }
+.party { width: min(100%, 1080px); margin: auto; padding: 18px 16px 40px; }
+.party-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.party-top a, .ghost { color: #cfc6ff; text-decoration: none; font-size: .9rem; }
+.party-top .spacer { flex: 1; }
+.hero { display: flex; align-items: center; gap: 16px; margin: 6px 0 18px; }
+.hero-badge { width: 64px; height: 64px; border-radius: 18px; display: grid; place-items: center; font-size: 2rem; background: linear-gradient(135deg, #ffd166, #ef476f); box-shadow: 0 8px 24px rgba(239,71,111,.35); }
+.hero h1 { margin: 0; font-size: clamp(1.7rem, 4vw, 2.4rem); letter-spacing: -.03em; }
+.hero p { margin: 4px 0 0; color: #b9b0e6; }
+.eyebrow { color: #ffd166; letter-spacing: .25em; font-size: .7rem; font-weight: 700; }
+.card { background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.12); border-radius: 16px; padding: 16px; backdrop-filter: blur(6px); }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.row + .row { margin-top: 12px; }
+label.inline { display: inline-flex; align-items: center; gap: 8px; color: #d8d2ff; font-size: .9rem; }
+button, select, input, textarea { font: inherit; }
+button, .btn { min-height: 42px; padding: 8px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.2); background: rgba(255,255,255,.08); color: #f4f1ff; cursor: pointer; touch-action: manipulation; transition: background .15s, transform .1s; }
+button:hover:not(:disabled) { background: rgba(255,255,255,.16); }
+button:active:not(:disabled) { transform: scale(.97); }
+button:disabled { opacity: .4; cursor: default; }
+button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible { outline: 3px solid #ffd166; outline-offset: 2px; }
+.primary { background: linear-gradient(135deg, #ffd166, #f8961e); color: #2a1a00; border: 0; font-weight: 800; }
+.primary:hover:not(:disabled) { background: linear-gradient(135deg, #ffe08f, #ffa94d); }
+.chip { min-height: 34px; padding: 4px 12px; border-radius: 99px; font-size: .85rem; }
+select, input[type=number], input[type=text], textarea { min-height: 42px; padding: 8px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,.22); background: rgba(10,8,30,.6); color: #fff; }
+textarea { width: 100%; resize: vertical; line-height: 1.5; }
+.muted { color: #a59cd6; font-size: .85rem; }
+.party-confetti { position: fixed; inset: 0; pointer-events: none; z-index: 50; }
+.history { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; max-height: 260px; overflow: auto; }
+.history li { display: flex; justify-content: space-between; gap: 8px; padding: 8px 10px; border-radius: 10px; background: rgba(255,255,255,.05); font-size: .9rem; }
+.history li b { color: #ffd166; }
+.modal { position: fixed; inset: 0; z-index: 40; display: grid; place-items: center; background: rgba(8,6,20,.7); padding: 20px; }
+.modal[hidden] { display: none; }
+.modal-card { text-align: center; padding: 28px 32px; border-radius: 22px; background: linear-gradient(160deg, #2d2363, #1a1438); border: 2px solid #ffd166; box-shadow: 0 20px 60px rgba(0,0,0,.5); max-width: 420px; width: 100%; animation: pop .35s cubic-bezier(.2,1.6,.4,1); }
+.modal-card h2 { margin: 6px 0 10px; font-size: clamp(2rem, 7vw, 3rem); color: #ffd166; word-break: break-all; }
+@keyframes pop { from { transform: scale(.6); opacity: 0; } }
+@media (max-width: 640px) { .hero-badge { width: 48px; height: 48px; font-size: 1.5rem; } .party { padding: 12px 10px 30px; } }

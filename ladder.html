@@ -3,61 +3,57 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>사다리 타기</title>
-    <link rel="stylesheet" href="css/style.css">
+    <title>사다리 타기 · 운명의 갈림길</title>
+    <link rel="stylesheet" href="css/party.css?v=1">
+    <link rel="stylesheet" href="css/ladder.css?v=1">
 </head>
 <body>
-    <div class="container">
-        <div class="game-header">
-            <h1>사다리 타기</h1>
-            <div class="game-actions">
-                <a href="index.html" class="game-action-btn">메뉴로 가기</a>
-                <button type="button" id="ladderExit" class="game-action-btn">초기화</button>
-            </div>
-        </div>
+<main class="party">
+    <nav class="party-top"><a href="index.html">← 게임 목록</a><span class="spacer"></span><button id="sound" class="chip" type="button"></button></nav>
+    <header class="hero">
+        <div class="hero-badge" aria-hidden="true">🪜</div>
+        <div><span class="eyebrow">PARTY LADDER</span><h1>사다리 타기</h1><p>이름을 적고, 출발 번호를 누르고, 운명의 갈림길을 따라가 보세요.</p></div>
+    </header>
 
-        <div class="ladder-settings">
-            <label for="lineCount">라인 개수</label>
-            <select id="lineCount">
-                <option value="3">3</option>
-                <option value="4">4</option>
-                <option value="5" selected>5</option>
-                <option value="6">6</option>
-                <option value="7">7</option>
-                <option value="8">8</option>
-                <option value="9">9</option>
-                <option value="10">10</option>
-            </select>
-            <label for="rungCount">가로선 개수</label>
-            <select id="rungCount">
-                <option value="4">4</option>
-                <option value="5">5</option>
-                <option value="6" selected>6</option>
-                <option value="7">7</option>
-                <option value="8">8</option>
-                <option value="9">9</option>
-                <option value="10">10</option>
-                <option value="12">12</option>
-                <option value="15">15</option>
-            </select>
-            <button type="button" class="btn-apply" id="ladderApply">사다리 만들기</button>
+    <section class="card setup" aria-label="사다리 설정">
+        <div class="row">
+            <label class="inline">참가자 <select id="count"></select></label>
+            <label class="inline">가로선 <select id="density"><option value="2">적게</option><option value="3" selected>보통</option><option value="4">많이</option><option value="5">아주 많이</option></select></label>
+            <label class="inline"><input id="hidden" type="checkbox"> 사다리 가리기</label>
+            <label class="inline">속도 <select id="speed"><option value="1">천천히</option><option value="1.8" selected>보통</option><option value="3">빠르게</option></select></label>
+            <span class="spacer"></span>
+            <button id="shuffle" class="primary" type="button">🎲 새 사다리</button>
         </div>
+        <div class="row presets" aria-label="결과 빠른 입력">
+            <span class="muted">결과 빠르게 채우기</span>
+            <button class="chip" data-preset="win" type="button">당첨 1명</button>
+            <button class="chip" data-preset="penalty" type="button">벌칙 1명</button>
+            <button class="chip" data-preset="order" type="button">순서 1~N</button>
+            <button class="chip" data-preset="coffee" type="button">☕ 커피 쏘기</button>
+            <button class="chip" data-preset="team" type="button">팀 나누기</button>
+            <button class="chip" data-preset="clear" type="button">비우기</button>
+        </div>
+    </section>
 
-        <div class="ladder-scroll" aria-label="사다리 게임판, 좌우로 스크롤할 수 있습니다">
-            <div class="ladder-wrap">
-                <canvas id="ladderCanvas"></canvas>
-                <div class="ladder-result-overlay" id="ladderResultOverlay"></div>
-            </div>
-        </div>
-        <div class="ladder-result" id="result"></div>
-        <div class="ladder-actions">
-            <button type="button" id="ladderReset" class="game-action-btn">다시 하기</button>
-            <button type="button" id="ladderShowWin" class="game-action-btn">당첨보기</button>
-        </div>
-        <div class="instructions">
-            <p>라인·가로선 개수를 정하고 사다리 만들기 → 당첨칸에 입력 → 캔버스 상단 번호를 누르면 공이 굴러갑니다. 작은 화면에서는 게임판을 좌우로 밀어 보세요.</p>
-        </div>
+    <section class="board card" aria-label="사다리 게임판">
+        <div id="names" class="lane-row names"></div>
+        <div class="canvas-wrap"><canvas id="ladder" aria-label="사다리 그림"></canvas></div>
+        <div id="results" class="lane-row results"></div>
+    </section>
+
+    <div class="row actions">
+        <button id="revealAll" class="primary" type="button">▶ 모두 출발</button>
+        <button id="replay" type="button">↺ 같은 사다리로 다시</button>
+        <span id="status" class="status" role="status" aria-live="polite">위쪽 번호를 누르면 출발합니다.</span>
     </div>
-    <script src="js/ladder/ladder.js?v=2"></script>
+
+    <section class="card summary" aria-labelledby="summaryTitle">
+        <h2 id="summaryTitle">결과표</h2>
+        <ul id="summary" class="history"></ul>
+    </section>
+</main>
+<div id="modal" class="modal" hidden><div class="modal-card"><span class="eyebrow" id="modalWho"></span><h2 id="modalWhat"></h2><button id="modalOk" class="primary" type="button">확인</button></div></div>
+<script src="js/party/fx.js?v=1"></script>
+<script src="js/ladder/ladder.js?v=3"></script>
 </body>
 </html>

@@ -1,427 +1,304 @@
-/**
- * 사다리 타기 게임 - 라인 개수 선택, 당첨칸 직접 입력
- */
-const canvas = document.getElementById('ladderCanvas');
-const ctx = canvas.getContext('2d');
+/* 사다리 타기 · 운명의 갈림길 — 참가자 이름, 가리기 모드, 결과 프리셋, 모두 출발, 결과표 */
+(() => {
+    'use strict';
+    const $ = id => document.getElementById(id);
+    const FX = window.PartyFX;
+    const KEY = 'minigame.ladder.v2';
+    const COLORS = ['#ff6b6b', '#4cc9f0', '#ffd166', '#06d6a0', '#b388ff', '#ff9f1c', '#f15bb5', '#90e0ef', '#c0ff70', '#ffadad'];
+    const WIN_WORDS = ['당첨', '1등', '1번째', '커피', '선물', 'win'];
+    const ballImage = new Image();
+    ballImage.src = 'img/c2.jpg';
+    const canvas = $('ladder'), g = canvas.getContext('2d');
 
-const ladderBallImage = new Image();
-ladderBallImage.src = 'img/c2.jpg';
-
-const BALL_R = 36;
-const VERTICAL_STEP = 3;  // 세로 이동: 프레임당 픽셀 (1.5배 속도, 가로도 동일)
-
-let CANVAS_WIDTH = 800;
-let CANVAS_HEIGHT = 500;
-let TOP_Y = 50;
-let BOTTOM_Y = 450;
-let N = 5;
-let colWidth = 0;
-let rungs = [];
-let results = [];
-let animating = false;
-let disabledColumns = new Set();
-let lastPath = null;
-let arrivalLabels = {};  // col index -> 선택 번호(1-based), 캔버스 하단에 그림
-
-function getN() {
-    return parseInt(document.getElementById('lineCount').value, 10) || 5;
-}
-
-function getRungCount() {
-    return parseInt(document.getElementById('rungCount').value, 10) || 6;
-}
-
-function buildResultInputs() {
-    const n = getN();
-    const container = document.getElementById('ladderResultOverlay');
-    if (!container) return;
-    container.innerHTML = '';
-    for (let i = 0; i < n; i++) {
-        const input = document.createElement('input');
-        input.type = 'text';
-        input.placeholder = '';
-        input.maxLength = 14;
-        input.dataset.index = i;
-        container.appendChild(input);
-    }
-}
-
-function getResultsFromInputs() {
-    const inputs = document.querySelectorAll('#ladderResultOverlay input');
-    const arr = [];
-    for (let i = 0; i < inputs.length; i++) {
-        const v = (inputs[i].value || '').trim();
-        arr.push(v || '');
-    }
-    return arr;
-}
-
-function getColumnFromCanvasXY(canvasX, canvasY) {
-    if (canvasY > TOP_Y + 50) return -1;
-    const col = Math.round(canvasX / colWidth) - 1;
-    if (col < 0 || col >= N) return -1;
-    return col;
-}
-
-function init(keepRungs = false) {
-    N = getN();
-    results = getResultsFromInputs();
-    if (results.length !== N) {
-        while (results.length < N) results.push('');
-        results.length = N;
-    }
-    CANVAS_HEIGHT = Math.min(700, Math.max(450, window.innerHeight * 0.5));
-    CANVAS_WIDTH = Math.min(1100, Math.max(560, N * 95, (window.innerWidth || 800) * 0.88));
-    TOP_Y = 50;
-    BOTTOM_Y = CANVAS_HEIGHT - 50;
-    colWidth = CANVAS_WIDTH / (N + 1);
-    canvas.width = CANVAS_WIDTH;
-    canvas.height = CANVAS_HEIGHT;
-
-    const overlay = document.getElementById('ladderResultOverlay');
-    if (overlay && overlay.parentElement) {
-        overlay.style.width = canvas.width + 'px';
-        overlay.style.height = canvas.height + 'px';
-    }
-    const inputs = overlay ? overlay.querySelectorAll('input') : [];
-    const inputWidth = Math.max(40, Math.min(90, colWidth - 8));
-    for (let i = 0; i < inputs.length && i < N; i++) {
-        const centerX = colWidth * (i + 1);
-        inputs[i].style.left = centerX + 'px';
-        inputs[i].style.width = inputWidth + 'px';
-    }
-
-    disabledColumns.clear();
-    lastPath = null;
-    arrivalLabels = {};
-    document.querySelectorAll('#ladderResultOverlay input').forEach(inp => { 
-        inp.disabled = false; 
-        inp.classList.remove('ladder-input-glow');
-    });
-    const lineCountEl = document.getElementById('lineCount');
-    const rungCountEl = document.getElementById('rungCount');
-    if (lineCountEl) lineCountEl.disabled = false;
-    if (rungCountEl) rungCountEl.disabled = false;
-
-    if (!keepRungs) {
-        rungs = [];
-        const rungCount = getRungCount();
-        const gap = (BOTTOM_Y - TOP_Y) / (rungCount + 1);
-        for (let row = 0; row < rungCount; row++) {
-            const y = TOP_Y + gap * (row + 1);
-            const count = 1 + Math.floor(Math.random() * 2);
-            const used = new Set();
-            for (let k = 0; k < count; k++) {
-                const col = Math.floor(Math.random() * (N - 1));
-                if (used.has(col)) continue;
-                used.add(col);
-                rungs.push({ left: col, right: col + 1, y });
-            }
-        }
-    }
-    draw();
-}
-
-function getPathSegments(startLine) {
-    const sortedRungs = [...rungs].sort((a, b) => a.y - b.y);
-    const verticals = [];
-    const usedRungs = [];
-    let line = startLine;
-    let y = TOP_Y;
-    for (const rung of sortedRungs) {
-        verticals.push({ col: line, y1: y, y2: rung.y });
-        if (rung.left === line || rung.right === line) usedRungs.push(rung);
-        y = rung.y;
-        if (rung.left === line) line = rung.right;
-        else if (rung.right === line) line = rung.left;
-    }
-    verticals.push({ col: line, y1: y, y2: BOTTOM_Y });
-    return { verticals, rungs: usedRungs };
-}
-
-// pathToHighlight: 지나온 세로 구간(verticals)과 지나온 가로 룽(rungs)만 포함.
-// 도착/흡수 후에는 반드시 rungs: [] 로 호출해 가로선 하이라이트 제거.
-function draw(ballX, ballY, ballScale, pathToHighlight) {
-    ctx.fillStyle = '#1a1a2e';
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
-    ctx.strokeStyle = '#7b68ee';
-    ctx.lineWidth = 3;
-    for (let i = 0; i < N; i++) {
-        const x = colWidth * (i + 1);
-        ctx.beginPath();
-        ctx.moveTo(x, TOP_Y);
-        ctx.lineTo(x, BOTTOM_Y);
-        ctx.stroke();
-    }
-    ctx.strokeStyle = '#7b68ee';
-    ctx.lineWidth = 4;
-    rungs.forEach(({ left, right, y }) => {
-        const x1 = colWidth * (left + 1);
-        const x2 = colWidth * (right + 1);
-        ctx.beginPath();
-        ctx.moveTo(x1, y);
-        ctx.lineTo(x2, y);
-        ctx.stroke();
-    });
-    if (pathToHighlight) {
-        ctx.strokeStyle = '#ff8c00';
-        ctx.lineWidth = 5;
-        (pathToHighlight.verticals || []).forEach(({ col, y1, y2 }) => {
-            const x = colWidth * (col + 1);
-            ctx.beginPath();
-            ctx.moveTo(x, y1);
-            ctx.lineTo(x, y2);
-            ctx.stroke();
-        });
-        (pathToHighlight.rungs || []).forEach(({ left, right, y }) => {
-            const x1 = colWidth * (left + 1);
-            const x2 = colWidth * (right + 1);
-            ctx.beginPath();
-            ctx.moveTo(x1, y);
-            ctx.lineTo(x2, y);
-            ctx.stroke();
-        });
-    }
-    ctx.fillStyle = '#fff';
-    ctx.font = 'bold 18px Arial';
-    ctx.textAlign = 'center';
-    for (let i = 0; i < N; i++) {
-        ctx.fillStyle = disabledColumns.has(i) ? 'rgba(150, 150, 150, 0.7)' : '#fff';
-        ctx.fillText(i + 1, colWidth * (i + 1), TOP_Y - 18);
-    }
-    if (ballX != null && ballY != null) {
-        const scale = ballScale != null ? ballScale : 1;
-        if (scale <= 0) return;
-        const r = BALL_R * scale;
-        ctx.save();
-        ctx.globalAlpha = scale;
-        if (ladderBallImage.complete && ladderBallImage.naturalWidth > 0) {
-            ctx.beginPath();
-            ctx.arc(ballX, ballY, r, 0, Math.PI * 2);
-            ctx.closePath();
-            ctx.clip();
-            ctx.drawImage(ladderBallImage, ballX - r, ballY - r, r * 2, r * 2);
-        } else {
-            ctx.fillStyle = '#e74c3c';
-            ctx.beginPath();
-            ctx.arc(ballX, ballY, r, 0, Math.PI * 2);
-            ctx.fill();
-        }
-        ctx.restore();
-        ctx.strokeStyle = '#fff';
-        ctx.lineWidth = 2;
-        ctx.beginPath();
-        ctx.arc(ballX, ballY, r, 0, Math.PI * 2);
-        ctx.stroke();
-    }
-    // 도착한 칸: 텍스트박스 위(사다리 쪽)에 선택 번호 + 아래화살표 표시
-    const labelY = BOTTOM_Y - 24;
-    ctx.fillStyle = '#ffd700';
-    ctx.font = 'bold 14px Arial';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    for (let i = 0; i < N; i++) {
-        if (arrivalLabels[i] != null) {
-            ctx.fillText(arrivalLabels[i] + '번 \u2193', colWidth * (i + 1), labelY);
-        }
-    }
-    ctx.textBaseline = 'alphabetic';
-}
-
-function getEndLine(startLine) {
-    let line = startLine;
-    const sortedRungs = [...rungs].sort((a, b) => a.y - b.y);
-    for (const rung of sortedRungs) {
-        if (rung.left === line) line = rung.right;
-        else if (rung.right === line) line = rung.left;
-    }
-    return line;
-}
-
-function* walkPath(startLine) {
-    let line = startLine;
-    let x = colWidth * (startLine + 1);
-    let y = TOP_Y;
-    const sortedRungs = [...rungs].sort((a, b) => a.y - b.y);
-    let pathVerticals = [];
-    let pathRungs = [];
-    let segmentStartY = TOP_Y;
-    const pathSoFar = () => ({ verticals: pathVerticals.slice(), rungs: pathRungs.slice() });
-
-    yield { x, y, pathSoFar: pathSoFar() };
-    for (const rung of sortedRungs) {
-        const targetY = rung.y;
-        while (y < targetY - 1) {
-            y += VERTICAL_STEP;
-            x = colWidth * (line + 1);
-            yield { x, y, pathSoFar: pathSoFar() };
-        }
-        pathVerticals.push({ col: line, y1: segmentStartY, y2: rung.y });
-        const fromX = x;
-        const actuallyCrossing = rung.left === line || rung.right === line;
-        if (rung.left === line) line = rung.right;
-        else if (rung.right === line) line = rung.left;
-        const toX = colWidth * (line + 1);
-        const dist = Math.abs(toX - fromX);
-        const horizontalSteps = Math.max(1, Math.ceil(dist / VERTICAL_STEP));
-        for (let s = 1; s <= horizontalSteps; s++) {
-            x = fromX + (toX - fromX) * s / horizontalSteps;
-            yield { x, y, pathSoFar: pathSoFar() };
-        }
-        if (actuallyCrossing) pathRungs.push(rung);
-        segmentStartY = rung.y;
-    }
-    while (y < BOTTOM_Y - 1) {
-        y += VERTICAL_STEP;
-        x = colWidth * (line + 1);
-        yield { x, y, pathSoFar: pathSoFar() };
-    }
-    pathVerticals.push({ col: line, y1: segmentStartY, y2: BOTTOM_Y });
-    x = colWidth * (line + 1);
-    y = BOTTOM_Y;
-    yield { x, y, pathSoFar: pathSoFar() };
-    const targetY = CANVAS_HEIGHT - 24;
-    const absorbSteps = 22;
-    for (let s = 1; s <= absorbSteps; s++) {
-        const t = s / absorbSteps;
-        y = BOTTOM_Y + (targetY - BOTTOM_Y) * t;
-        x = colWidth * (line + 1);
-        const scale = 1 - t;
-        yield { x, y, scale, pathSoFar: pathSoFar() };
-    }
-}
-
-function runBall(startLine) {
-    if (animating) return;
-    results = getResultsFromInputs();
-    if (results.length !== N) {
-        while (results.length < N) results.push('');
-        results.length = N;
-    }
-    const allEmpty = results.every(r => !r.trim());
-    if (allEmpty && N > 0) {
-        const winIndex = Math.floor(Math.random() * N);
-        results = results.map((_, i) => i === winIndex ? '당첨' : '꽝');
-        const inputs = document.querySelectorAll('#ladderResultOverlay input');
-        results.forEach((val, i) => { if (inputs[i]) inputs[i].value = val; });
-    }
-    animating = true;
-    const lineCountEl = document.getElementById('lineCount');
-    const rungCountEl = document.getElementById('rungCount');
-    if (lineCountEl) lineCountEl.disabled = true;
-    if (rungCountEl) rungCountEl.disabled = true;
-    document.querySelectorAll('#ladderResultOverlay input').forEach(inp => {
-        inp.classList.remove('ladder-input-glow');
-        inp.disabled = true;
-    });
-    document.getElementById('result').textContent = '';
-    const gen = walkPath(startLine);
-    const step = () => {
-        const v = gen.next();
-        if (v.done) {
-            const endLine = getEndLine(startLine);
-            document.getElementById('result').textContent = '선택: ' + (startLine + 1) + ' → ' + (results[endLine] || '');
-            animating = false;
-            disabledColumns.add(startLine);
-            lastPath = getPathSegments(startLine);
-            arrivalLabels[endLine] = startLine + 1;
-            draw(null, null, null, { verticals: lastPath.verticals, rungs: lastPath.rungs });
-            const inputs = document.querySelectorAll('#ladderResultOverlay input');
-            if (inputs[endLine]) {
-                inputs[endLine].classList.add('ladder-input-glow');
-                setTimeout(() => inputs[endLine].classList.remove('ladder-input-glow'), 2500);
-            }
-            if (lineCountEl) lineCountEl.disabled = false;
-            if (rungCountEl) rungCountEl.disabled = false;
-            inputs.forEach(inp => {
-                inp.disabled = false;
-            });
-            return;
-        }
-        draw(v.value.x, v.value.y, v.value.scale, v.value.pathSoFar || null);
-        requestAnimationFrame(step);
+    const saved = FX.load(KEY, {});
+    const state = {
+        n: Number.isInteger(saved.n) && saved.n >= 2 && saved.n <= 10 ? saved.n : 5,
+        names: Array.isArray(saved.names) ? saved.names.map(String) : [],
+        results: Array.isArray(saved.results) ? saved.results.map(String) : [],
+        density: [2, 3, 4, 5].includes(saved.density) ? saved.density : 3,
+        hidden: Boolean(saved.hidden),
+        speed: [1, 1.8, 3].includes(saved.speed) ? saved.speed : 1.8,
     };
-    requestAnimationFrame(step);
-}
+    let rungs = [];          // {gap, y}  y: 0..1
+    let done = new Map();    // start -> {end, path, crossed}
+    let active = null;       // {start, path, crossed, t, end}
+    let queue = [];
+    let batch = false;
 
-function apply() {
-    buildResultInputs();
-    init();
-}
+    const save = () => FX.store(KEY, state);
+    const nameOf = i => (state.names[i] || '').trim() || `${i + 1}번`;
 
-function handleCanvasClick(e) {
-    const rect = canvas.getBoundingClientRect();
-    const scaleX = canvas.width / rect.width;
-    const scaleY = canvas.height / rect.height;
-    const x = (e.clientX - rect.left) * scaleX;
-    const y = (e.clientY - rect.top) * scaleY;
-    const col = getColumnFromCanvasXY(x, y);
-    if (col >= 0 && !disabledColumns.has(col)) runBall(col);
-}
-
-document.getElementById('lineCount').addEventListener('change', () => {
-    buildResultInputs();
-    init();
-});
-document.getElementById('rungCount').addEventListener('change', () => {
-    buildResultInputs();
-    init();
-});
-
-canvas.addEventListener('click', handleCanvasClick);
-
-document.getElementById('ladderApply').addEventListener('click', apply);
-document.getElementById('ladderExit').addEventListener('click', () => apply());
-document.getElementById('ladderReset').addEventListener('click', () => {
-    results = getResultsFromInputs();
-    init(true);
-});
-document.getElementById('ladderShowWin').addEventListener('click', () => {
-    if (animating) return;
-    results = getResultsFromInputs();
-    if (results.length !== N) {
-        while (results.length < N) results.push('');
-        results.length = N;
+    // ── 사다리 만들기 ──
+    function generate() {
+        const n = state.n, rows = 4 + state.density * 3, p = 0.18 + state.density * 0.08;
+        const grid = Array.from({ length: rows }, () => new Array(Math.max(0, n - 1)).fill(false));
+        for (let r = 0; r < rows; r++) for (let k = 0; k < n - 1; k++)
+            if (!(k > 0 && grid[r][k - 1]) && Math.random() < p) grid[r][k] = true;
+        for (let k = 0; k < n - 1; k++) {           // 모든 칸 사이에 최소 두 개
+            let have = grid.filter(row => row[k]).length, guard = 0;
+            while (have < 2 && guard++ < 50) {
+                const r = Math.floor(Math.random() * rows);
+                if (!grid[r][k] && !grid[r][k - 1] && !grid[r][k + 1]) { grid[r][k] = true; have++; }
+            }
+        }
+        rungs = [];
+        grid.forEach((row, r) => row.forEach((on, k) => { if (on) rungs.push({ gap: k, y: (r + 1) / (rows + 1) }); }));
+        rungs.sort((a, b) => a.y - b.y);
+        done = new Map(); active = null; queue = []; batch = false;
     }
-    const allEmpty = results.every(r => !(r || '').trim());
-    if (allEmpty && N > 0) {
-        const winIndex = Math.floor(Math.random() * N);
-        results = results.map((_, i) => i === winIndex ? '당첨' : '꽝');
-        const inputs = document.querySelectorAll('#ladderResultOverlay input');
-        results.forEach((val, i) => { if (inputs[i]) inputs[i].value = val; });
+    function trace(start) {
+        let col = start;
+        const path = [{ c: col, y: 0 }], crossed = [];
+        for (const r of rungs) {
+            if (r.gap === col || r.gap === col - 1) {
+                path.push({ c: col, y: r.y });
+                col = r.gap === col ? col + 1 : col - 1;
+                path.push({ c: col, y: r.y });
+                crossed.push(r);
+            }
+        }
+        path.push({ c: col, y: 1 });
+        return { end: col, path, crossed };
     }
-    
-    // Smart win-column detection
-    let winEndCol = results.findIndex(v => {
-        const t = (v || '').trim();
-        return t === '당첨' || t === '1등' || t === '합격' || t === '통과' || t === '성공' || t === '선물' || t === 'win' || t === 'winner';
-    });
-    if (winEndCol < 0) {
-        const losingKeywords = ['꽝', '탈락', '벌칙', '실패', 'fail', 'lose'];
-        winEndCol = results.findIndex(v => {
-            const t = (v || '').trim();
-            return t !== '' && !losingKeywords.includes(t);
+
+    // ── 그리기 ──
+    let W = 0, H = 0;
+    function resize() {
+        const dpr = Math.min(2, window.devicePixelRatio || 1);
+        W = canvas.clientWidth; H = canvas.clientHeight;
+        canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+        g.setTransform(dpr, 0, 0, dpr, 0, 0);
+        draw();
+    }
+    const X = c => (c + 0.5) * W / state.n;
+    const Y = y => 14 + y * (H - 28);
+    function polyline(points, upto) {
+        // upto: 0..1 비율만큼 그린다
+        const segs = []; let total = 0;
+        for (let i = 1; i < points.length; i++) {
+            const a = points[i - 1], b = points[i], len = Math.hypot(X(b.c) - X(a.c), Y(b.y) - Y(a.y));
+            segs.push([a, b, len]); total += len;
+        }
+        let left = total * upto, head = { x: X(points[0].c), y: Y(points[0].y) };
+        g.beginPath(); g.moveTo(head.x, head.y);
+        for (const [a, b, len] of segs) {
+            if (left <= 0) break;
+            const t = Math.min(1, left / len);
+            head = { x: X(a.c) + (X(b.c) - X(a.c)) * t, y: Y(a.y) + (Y(b.y) - Y(a.y)) * t };
+            g.lineTo(head.x, head.y); left -= len;
+        }
+        g.stroke();
+        return { head, total };
+    }
+    function revealed() {
+        const set = new Set();
+        for (const d of done.values()) d.crossed.forEach(r => set.add(r));
+        if (active) active.crossed.forEach(r => { if (active.passed.has(r)) set.add(r); });
+        return set;
+    }
+    function draw() {
+        g.clearRect(0, 0, W, H);
+        const shown = state.hidden ? revealed() : null;
+        g.lineCap = 'round';
+        // 세로줄
+        g.strokeStyle = 'rgba(214,205,255,.55)'; g.lineWidth = 4;
+        for (let i = 0; i < state.n; i++) { g.beginPath(); g.moveTo(X(i), Y(0)); g.lineTo(X(i), Y(1)); g.stroke(); }
+        if (state.hidden) {
+            g.fillStyle = 'rgba(214,205,255,.08)';
+            g.fillRect(X(0), Y(0.04), X(state.n - 1) - X(0), Y(0.96) - Y(0.04));
+            g.fillStyle = 'rgba(255,255,255,.14)'; g.font = '900 34px system-ui'; g.textAlign = 'center';
+            for (let k = 0; k < state.n - 1; k++) g.fillText('?', (X(k) + X(k + 1)) / 2, Y(0.5) + 12);
+        }
+        // 가로줄
+        g.strokeStyle = 'rgba(214,205,255,.75)'; g.lineWidth = 4;
+        for (const r of rungs) {
+            if (shown && !shown.has(r)) continue;
+            g.beginPath(); g.moveTo(X(r.gap), Y(r.y)); g.lineTo(X(r.gap + 1), Y(r.y)); g.stroke();
+        }
+        // 지나간 길
+        g.lineWidth = 6;
+        for (const [start, d] of done) { g.strokeStyle = COLORS[start % COLORS.length]; polyline(d.path, 1); }
+        if (active) {
+            g.strokeStyle = COLORS[active.start % COLORS.length];
+            const { head } = polyline(active.path, active.t);
+            ball(head.x, head.y, active.start);
+        }
+    }
+    function ball(x, y, i) {
+        const r = Math.min(22, W / state.n / 3);
+        g.save();
+        g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.closePath();
+        g.fillStyle = COLORS[i % COLORS.length]; g.fill();
+        if (ballImage.complete && ballImage.naturalWidth) {
+            g.save(); g.beginPath(); g.arc(x, y, r - 3, 0, Math.PI * 2); g.clip();
+            g.drawImage(ballImage, x - r + 3, y - r + 3, (r - 3) * 2, (r - 3) * 2); g.restore();
+        }
+        g.lineWidth = 3; g.strokeStyle = '#fff'; g.stroke();
+        g.restore();
+    }
+
+    // ── 진행 ──
+    function ensureResults() {
+        if (state.results.slice(0, state.n).every(r => !(r || '').trim())) applyPreset('win');
+    }
+    function start(i) {
+        if (done.has(i) || (active && active.start === i) || queue.includes(i)) return;
+        ensureResults();
+        queue.push(i);
+        lockSetup(true);
+        if (!active) next();
+    }
+    function next() {
+        const i = queue.shift();
+        if (i === undefined) { finishBatch(); return; }
+        const tr = trace(i);
+        active = { start: i, ...tr, t: 0, passed: new Set(), last: performance.now() };
+        FX.play('drum');
+        $('status').textContent = `${nameOf(i)} 출발!`;
+        renderLanes();
+        requestAnimationFrame(step);
+    }
+    function step(now) {
+        if (!active) return;
+        const dt = Math.min(50, now - active.last); active.last = now;
+        let total = 0;
+        for (let k = 1; k < active.path.length; k++) total += Math.hypot(X(active.path[k].c) - X(active.path[k - 1].c), Y(active.path[k].y) - Y(active.path[k - 1].y));
+        active.t = Math.min(1, active.t + (dt * 0.42 * state.speed * (batch ? 1.6 : 1)) / Math.max(1, total));
+        // 지나간 가로줄 체크 (효과음·가리기 공개)
+        let along = 0, k = 1, reached = active.t * total;
+        for (; k < active.path.length; k++) {
+            const a = active.path[k - 1], b = active.path[k], len = Math.hypot(X(b.c) - X(a.c), Y(b.y) - Y(a.y));
+            if (along + len > reached) break;
+            along += len;
+            if (a.c !== b.c) {
+                const r = active.crossed.find(rr => rr.y === a.y && (rr.gap === Math.min(a.c, b.c)));
+                if (r && !active.passed.has(r)) { active.passed.add(r); FX.play('step'); }
+            }
+        }
+        draw();
+        if (active.t < 1) { requestAnimationFrame(step); return; }
+        const fin = active; active = null;
+        done.set(fin.start, { end: fin.end, path: fin.path, crossed: fin.crossed });
+        draw(); renderLanes(); renderSummary();
+        const result = (state.results[fin.end] || '').trim() || '—';
+        $('status').textContent = `${nameOf(fin.start)} → ${result}`;
+        const lucky = WIN_WORDS.some(w => result.includes(w));
+        if (!batch) {
+            showModal(nameOf(fin.start), result);
+            if (lucky) { FX.play('win'); FX.confetti(); } else if (result.includes('꽝') || result.includes('벌칙')) FX.play('lose'); else FX.play('win');
+        } else FX.play('click');
+        setTimeout(next, batch ? 250 : 0);
+    }
+    function finishBatch() {
+        lockSetup(false);
+        if (batch) {
+            batch = false;
+            $('status').textContent = '모든 결과가 공개되었습니다!';
+            FX.play('win'); FX.confetti(90);
+        }
+    }
+    function lockSetup(on) { ['count', 'density', 'shuffle'].forEach(id => { $(id).disabled = on; }); }
+    function showModal(who, what) {
+        $('modalWho').textContent = who; $('modalWhat').textContent = what;
+        $('modal').hidden = false; $('modalOk').focus();
+    }
+    $('modalOk').onclick = () => { $('modal').hidden = true; };
+    $('modal').onclick = e => { if (e.target === $('modal')) $('modal').hidden = true; };
+
+    // ── 입력 칸 ──
+    function renderLanes() {
+        const n = state.n;
+        document.querySelector('.board').style.setProperty('--n', n);
+        const names = $('names'), results = $('results');
+        if (names.children.length !== n) {
+            names.replaceChildren(); results.replaceChildren();
+            for (let i = 0; i < n; i++) {
+                const lane = document.createElement('div'); lane.className = 'lane';
+                const go = document.createElement('button'); go.type = 'button'; go.className = 'go'; go.textContent = i + 1;
+                go.style.background = COLORS[i % COLORS.length];
+                go.onclick = () => start(i);
+                const name = document.createElement('input'); name.type = 'text'; name.maxLength = 10; name.placeholder = `${i + 1}번`;
+                name.value = state.names[i] || ''; name.setAttribute('aria-label', `${i + 1}번 참가자 이름`);
+                name.oninput = () => { state.names[i] = name.value; save(); renderSummary(); };
+                lane.append(go, name); names.append(lane);
+                const res = document.createElement('div'); res.className = 'lane';
+                const input = document.createElement('input'); input.type = 'text'; input.maxLength = 14; input.placeholder = '결과';
+                input.value = state.results[i] || ''; input.setAttribute('aria-label', `${i + 1}번째 결과`);
+                input.oninput = () => { state.results[i] = input.value; save(); renderSummary(); };
+                res.append(input); results.append(res);
+            }
+        }
+        const ends = new Set([...done.values()].map(d => d.end));
+        [...names.children].forEach((lane, i) => {
+            const go = lane.querySelector('.go');
+            go.disabled = done.has(i) || (active && active.start === i);
+            go.setAttribute('aria-label', `${nameOf(i)} 출발${done.has(i) ? ' (완료)' : ''}`);
         });
+        [...results.children].forEach((lane, i) => {
+            const input = lane.querySelector('input');
+            input.value = state.results[i] || '';
+            input.classList.toggle('hit', ends.has(i));
+        });
+        $('revealAll').disabled = done.size === n || Boolean(active);
     }
-    if (winEndCol < 0) {
-        winEndCol = results.findIndex(v => (v || '').trim() !== '');
+    function renderSummary() {
+        const list = $('summary'); list.replaceChildren();
+        for (let i = 0; i < state.n; i++) {
+            const li = document.createElement('li');
+            const who = document.createElement('span');
+            const dot = document.createElement('span'); dot.className = 'dot'; dot.style.background = COLORS[i % COLORS.length];
+            who.append(dot, nameOf(i));
+            const what = document.createElement('b');
+            what.textContent = done.has(i) ? ((state.results[done.get(i).end] || '').trim() || '—') : '? ? ?';
+            li.append(who, what); list.append(li);
+        }
     }
 
-    if (winEndCol < 0) {
-        document.getElementById('result').textContent = '당첨이 없습니다.';
-        setTimeout(() => { document.getElementById('result').textContent = ''; }, 2000);
-        return;
+    // ── 프리셋 ──
+    function applyPreset(kind) {
+        const n = state.n, pick = Math.floor(Math.random() * n);
+        const make = {
+            win: i => i === pick ? '🎉 당첨' : '꽝',
+            penalty: i => i === pick ? '😈 벌칙' : '통과',
+            order: i => `${i + 1}번째`,
+            coffee: i => i === pick ? '☕ 커피 쏘기' : '얻어 마시기',
+            team: i => (i % 2 ? 'B팀' : 'A팀'),
+            clear: () => '',
+        }[kind];
+        state.results = Array.from({ length: n }, (_, i) => make(i));
+        save(); renderLanes(); renderSummary();
     }
-    let startCol = -1;
-    for (let i = 0; i < N; i++) {
-        if (getEndLine(i) === winEndCol) { startCol = i; break; }
-    }
-    if (startCol >= 0 && !disabledColumns.has(startCol)) {
-        runBall(startCol);
-    } else if (startCol >= 0) {
-        document.getElementById('result').textContent = '이미 ' + (startCol + 1) + '번을 골랐습니다.';
-        setTimeout(() => { document.getElementById('result').textContent = ''; }, 2000);
-    }
-});
+    document.querySelectorAll('[data-preset]').forEach(b => { b.onclick = () => { FX.play('click'); applyPreset(b.dataset.preset); }; });
 
-apply();
+    // ── 설정 ──
+    for (let n = 2; n <= 10; n++) { const o = document.createElement('option'); o.value = n; o.textContent = `${n}명`; $('count').append(o); }
+    $('count').value = state.n; $('density').value = state.density; $('hidden').checked = state.hidden; $('speed').value = state.speed;
+    $('count').onchange = () => { state.n = Number($('count').value); save(); generate(); renderLanes(); renderSummary(); resize(); };
+    $('density').onchange = () => { state.density = Number($('density').value); save(); generate(); renderLanes(); renderSummary(); draw(); };
+    $('hidden').onchange = () => { state.hidden = $('hidden').checked; save(); draw(); };
+    $('speed').onchange = () => { state.speed = Number($('speed').value); save(); };
+    $('shuffle').onclick = () => { FX.play('drum'); generate(); renderLanes(); renderSummary(); draw(); $('status').textContent = '새 사다리를 만들었습니다. 번호를 눌러 출발하세요.'; };
+    $('replay').onclick = () => { if (active) return; done = new Map(); queue = []; batch = false; renderLanes(); renderSummary(); draw(); $('status').textContent = '같은 사다리로 다시 시작합니다.'; };
+    $('revealAll').onclick = () => {
+        if (active) return;
+        ensureResults();
+        batch = true;
+        for (let i = 0; i < state.n; i++) if (!done.has(i)) queue.push(i);
+        lockSetup(true);
+        next();
+    };
+    FX.bindSoundButton($('sound'));
+    document.addEventListener('keydown', e => {
+        if (e.target.closest('input, select, textarea')) return;
+        if (e.key === 'Escape') $('modal').hidden = true;
+        if (/^[1-9]$/.test(e.key) && Number(e.key) <= state.n) start(Number(e.key) - 1);
+        if (e.key === '0' && state.n === 10) start(9);
+    });
+    window.addEventListener('resize', resize);
+
+    generate();
+    renderLanes();
+    renderSummary();
+    resize();
+    window.LadderDebug = { trace, rungs: () => rungs, state };
+})();

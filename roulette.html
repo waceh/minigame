@@ -3,44 +3,57 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>룰렛 뽑기</title>
-    <link rel="stylesheet" href="css/style.css">
+    <title>룰렛 뽑기 · 행운의 원판</title>
+    <link rel="stylesheet" href="css/party.css?v=1">
+    <link rel="stylesheet" href="css/roulette.css?v=1">
 </head>
 <body>
-    <div class="container">
-        <div class="game-header">
-            <h1>룰렛 뽑기</h1>
-            <div class="game-actions">
-                <a href="index.html" class="game-action-btn">메뉴로 가기</a>
-                <button type="button" id="rouletteReset" class="game-action-btn">초기화</button>
+<main class="party">
+    <nav class="party-top"><a href="index.html">← 게임 목록</a><span class="spacer"></span><button id="sound" class="chip" type="button"></button></nav>
+    <header class="hero">
+        <div class="hero-badge" aria-hidden="true">🎯</div>
+        <div><span class="eyebrow">LUCKY WHEEL</span><h1>룰렛 뽑기</h1><p>항목을 적고 원판을 돌리세요. 오늘의 행운은 누구에게?</p></div>
+    </header>
+    <div class="layout">
+        <section class="wheel-side">
+            <div class="wheel-wrap">
+                <canvas id="wheel" aria-label="룰렛 원판"></canvas>
+                <div class="pointer" aria-hidden="true"></div>
+                <button id="hub" class="hub" type="button" aria-label="룰렛 돌리기">SPIN</button>
             </div>
-        </div>
-
-        <div class="roulette-settings">
-            <label for="rouletteInput">이름 입력 (아래에 입력)</label>
-            <p class="roulette-hint">쉼표 또는 줄바꿈으로 구분. <code>이름*개수</code> = 해당 이름을 개수만큼 반복 (예: 수박*2, 키위*2, 귤*2 → 수박 2칸, 키위 2칸, 귤 2칸). 서로 다른 항목은 그냥 나열 (예: 사과, 배, 귤, 수박)</p>
-            <textarea id="rouletteInput" rows="4" placeholder="사과, 배, 귤, 수박"></textarea>
-            <div class="roulette-options">
-                <label for="rouletteDuration">돌아가는 시간:</label>
-                <input type="number" id="rouletteDuration" min="1" max="30" value="10">
-                <span>초</span>
+            <div class="row center">
+                <button id="spin" class="primary big" type="button">🎯 돌리기</button>
+                <button id="stop" type="button" hidden>⏹ 바로 멈춤</button>
             </div>
-            <div class="roulette-buttons" style="display: flex; gap: 10px;">
-                <button type="button" class="btn-apply" id="rouletteStart">Shuffle Start</button>
-                <button type="button" class="btn-stop" id="rouletteStop" style="display: none;">바로 멈춤</button>
+            <p id="countdown" class="countdown" role="status" aria-live="polite"></p>
+        </section>
+        <section class="card controls" aria-label="룰렛 설정">
+            <label for="items"><b>항목</b> <span class="muted">쉼표·줄바꿈으로 구분 · <code>이름*개수</code>로 칸 늘리기</span></label>
+            <textarea id="items" rows="5" placeholder="사과, 배, 귤, 수박"></textarea>
+            <div class="row presets" aria-label="예시 목록">
+                <button class="chip" data-preset="lunch" type="button">🍜 점심 메뉴</button>
+                <button class="chip" data-preset="penalty" type="button">😈 벌칙</button>
+                <button class="chip" data-preset="numbers" type="button">🔢 1~10</button>
+                <button class="chip" data-preset="yesno" type="button">⭕ 예 / 아니오</button>
+                <button class="chip" data-preset="fruits" type="button">🍉 과일</button>
             </div>
-        </div>
-
-        <div class="roulette-wrap">
-            <canvas id="rouletteCanvas"></canvas>
-            <div class="roulette-pointer"></div>
-        </div>
-        <div class="roulette-result" id="rouletteResult">The winner is</div>
-        <div class="roulette-winner" id="rouletteWinner"></div>
-        <div class="instructions">
-            <p>이름을 입력한 뒤 Shuffle Start를 누르면 룰렛이 돌아가고 당첨자가 나옵니다</p>
-        </div>
+            <div class="row">
+                <label class="inline">시간 <input id="duration" type="number" min="1" max="30" value="6"> 초</label>
+                <label class="inline"><input id="exclude" type="checkbox"> 당첨 항목 빼고 계속 (순서 정하기)</label>
+            </div>
+            <div class="row">
+                <button id="restore" type="button">↺ 뺀 항목 되돌리기</button>
+                <button id="saveList" type="button">💾 목록 저장</button>
+                <select id="savedLists" aria-label="저장한 목록"><option value="">저장한 목록 불러오기…</option></select>
+            </div>
+            <p id="poolInfo" class="muted"></p>
+            <div class="history-head"><b>뽑기 기록</b><button id="clearHistory" class="chip" type="button">지우기</button></div>
+            <ol id="history" class="history"></ol>
+        </section>
     </div>
-    <script src="js/roulette/roulette.js?v=6"></script>
+</main>
+<div id="modal" class="modal" hidden><div class="modal-card"><span class="eyebrow" id="modalLabel">THE WINNER IS</span><h2 id="modalWinner"></h2><div class="row center"><button id="modalAgain" class="primary" type="button">한 번 더</button><button id="modalOk" type="button">닫기</button></div></div></div>
+<script src="js/party/fx.js?v=1"></script>
+<script src="js/roulette/roulette.js?v=7"></script>
 </body>
 </html>
