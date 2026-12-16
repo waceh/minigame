@@ -51,7 +51,7 @@
         }, true);
         window.addEventListener('pagehide', () => window.blockIslandSetCapture(false));
         const engine = new Engine({
-            executable: 'jumpking/web/index', mainPack: 'blockworld/web/index.pck?v=2.0.0',
+            executable: 'jumpking/web/index', mainPack: 'blockworld/web/index.pck?v=2.0.1',
             canvas: gameCanvas, canvasResizePolicy: 2, focusCanvas: true, args: [], gdextensionLibs: []
         });
         engine.startGame({onProgress(current, total) {
@@ -63,5 +63,5 @@
             console.error(error);
         });
     </script>
-</body>
+<script src="js/common/mute.js?v=1" data-mute-style="right:86px;top:66px;left:auto;bottom:auto"></script></body>
 </html>

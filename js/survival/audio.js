@@ -30,8 +30,11 @@ function ensure() {
     return ctx;
 }
 
+const pageMuted = () => { try { return localStorage.getItem('minigame.muted') === '1'; } catch { return false; } };
+window.addEventListener('minigame-mute', () => applyVolumes());
 function applyVolumes() {
     if (!ctx) return;
+    master.gain.value = pageMuted() ? 0 : 1;
     musicGain.gain.value = settings.music * 0.35;
     sfxGain.gain.value = settings.sfx * 0.5;
 }

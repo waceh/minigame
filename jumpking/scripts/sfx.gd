@@ -168,3 +168,17 @@ func start_charge():
 
 func stop_charge():
 	if charge_player: charge_player.stop()
+
+# 웹 페이지의 공용 '소리 끄기' 버튼(js/common/mute.js)과 연동: 같은 출처 localStorage를 읽어 마스터 버스를 끈다
+var _page_mute_timer := 0.0
+func _process(delta: float) -> void:
+	if not OS.has_feature("web"):
+		return
+	_page_mute_timer -= delta
+	if _page_mute_timer > 0.0:
+		return
+	_page_mute_timer = 0.4
+	var stored = JavaScriptBridge.eval("(function(){try{return localStorage.getItem('minigame.muted')==='1'}catch(e){return false}})()", true)
+	var on := bool(stored)
+	if AudioServer.is_bus_mute(0) != on:
+		AudioServer.set_bus_mute(0, on)

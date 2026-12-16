@@ -1,10 +1,10 @@
 // Bump VERSION together with the shell and web export when publishing a new build.
-const VERSION = '2.0.0';
+const VERSION = '2.0.1';
 const CACHE = `jumpking-${VERSION}`;
 const root = new URL('./', self.location.href);
 const assets = [
     'jumpking.html', 'jumpking.webmanifest',
-    `css/jumpking.css?v=${VERSION}`, `js/jumpking/mobile.js?v=${VERSION}`,
+    `css/jumpking.css?v=${VERSION}`, `js/jumpking/mobile.js?v=${VERSION}`, 'js/common/mute.js?v=1',
     'img/jumpking-192.png', 'img/jumpking-512.png',
     `jumpking/web/index.html?v=${VERSION}`, `jumpking/web/index.pck?v=${VERSION}`,
     'jumpking/web/index.js', 'jumpking/web/index.wasm',

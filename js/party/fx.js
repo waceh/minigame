@@ -3,7 +3,7 @@
     'use strict';
     let audio = null;
     let muted = false;
-    try { muted = localStorage.getItem('minigame.party.muted') === '1'; } catch {}
+    try { muted = localStorage.getItem('minigame.muted') === '1'; } catch {}
     function ctx() {
         if (!audio) {
             const AC = root.AudioContext || root.webkitAudioContext;
@@ -31,7 +31,7 @@
         lose: () => { tone(392, 0.25, 'triangle', 0.1, 0, -80); tone(294, 0.45, 'triangle', 0.1, 0.25, -60); },
     };
     function play(name) { try { sounds[name] && sounds[name](); } catch {} }
-    function setMuted(on) { muted = on; try { localStorage.setItem('minigame.party.muted', on ? '1' : '0'); } catch {} }
+    function setMuted(on) { muted = on; try { localStorage.setItem('minigame.muted', on ? '1' : '0'); } catch {} }
     function confetti(count = 140) {
         const c = document.createElement('canvas');
         c.className = 'party-confetti'; c.width = innerWidth; c.height = innerHeight;
