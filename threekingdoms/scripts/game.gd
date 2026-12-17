@@ -1,669 +1,1347 @@
 extends Node2D
+# 난세의 수호자 — 원랜디식 삼국지 랜덤 디펜스
+# 적은 진영을 둘러싼 길을 끝없이 돈다. 살아 있는 적이 한도에 닿거나, 적장을 제한 시간 안에 못 잡으면 패배.
 const R = preload("res://scripts/roster.gd")
-const BASE_FONT = preload("res://font.ttf")
-const Headquarters = preload("res://scripts/headquarters.gd")
-const SelectionRecipes=preload("res://scripts/selection_recipes.gd")
-var selection_recipes:Panel
-const RecipeBook = preload("res://scripts/recipe_book.gd")
-const Minimap = preload("res://scripts/minimap.gd")
-const HUD_FRAME = preload("res://assets/hud-frame.png")
-const Selection = preload("res://scripts/selection.gd")
-const Battlefield = preload("res://scripts/battlefield.gd")
-const Campaign = preload("res://scripts/campaign.gd")
+const D = preload("res://scripts/data.gd")
+const Field = preload("res://scripts/field.gd")
+const Hud = preload("res://scripts/hud.gd")
 const SFX = preload("res://scripts/sfx.gd")
-var sfx:Node
-var story_panel:Panel
-var story_title:Label
-var story_body:Label
-var story_time:=0.0
-var hit_cd:=0.0
-var gate_cd:=0.0
-var FONT:FontVariation=make_font()
-var battlefield
-var selected_slots:Array=[]
-var drag_start:=Vector2.ZERO
-var drag_now:=Vector2.ZERO
-var dragging:=false
-var pending_order:=""
-var hover_map:=Vector2.ZERO
-func make_font() -> FontVariation:
-	var f:=FontVariation.new();f.base_font=BASE_FONT;f.variation_embolden=.55;f.variation_opentype={"wght":780.0};return f
-const PATH = [Vector2(94,226),Vector2(850,226),Vector2(850,684),Vector2(94,684),Vector2(94,226)]
-const PATH_LENGTH = 2428.0
-const SUMMON_POINT = Vector2(472,500)
-const HQ_POINT = Vector2(40,455)
-const MAX_UNITS = 36
-var recipes:Array=R.all_recipes()
-var units:Array = []
-var enemies:Array = []
-var effects:Array = []
-var selected := -1
-var gold := 210
-var lives := 30
-var wave := 0
-var kills := 0
-var upgrade := 0
-var luck_level := 0
-var headquarters:Panel
-var state := "title"
+
+const FIELD_Y := 44.0
+const FIELD_H := 560.0
+const PL := 128.0
+const PR := 1152.0
+const PT := 96.0
+const PB := 476.0
+const ENTRY := 144.0
+const LOOP := 2.0 * ((PR - PL) + (PB - PT))
+const CAMP := Rect2(150, 120, 980, 336)
+const SUMMON_POINT := Vector2(640, 284)
+const MAX_UNITS := 36
+const WAVES := 30
+const WAVE_TIME := 30.0
+const PREP_TIME := 18.0
+const MELEE_REACH := 58.0
+const MOVE_SPEED := 130.0
+const SAVE_PATH := "user://tk_save_v6.json"
+# 밸런스 값 (tests/balance_sim.gd로 조정)
+var HP_GROWTH := 1.22
+var WAVE_COUNT := 38.0
+var BOSS_BASE := 20.0
+var BOSS_PER := 0.7
+
+var field
+var hud
+var sfx
+var rng := RandomNumberGenerator.new()
+var persist := true
+var save := {"best": [0, 0, 0], "clears": [0, 0, 0], "found": [], "games": 0, "kills": 0, "music": true}
+
+# 진행 상태
+var state := "title"   # title / play / result
+var diff := 1
 var paused := false
 var speed := 1
+var gold := 0
+var jade := 0
+var wave := 0
+var wave_time := 0.0
 var spawn_left := 0
-var spawn_timer := 0.0
-var break_time := 0.0
-var next_uid := 0
-var best := 0
-var persist := true
+var spawn_cd := 0.0
+var boss_time := 0.0
+var boss_uid := -1
+var units: Array = []
+var enemies: Array = []
+var shots: Array = []
+var next_uid := 1
+var upgrades := [0, 0, 0, 0]
+var kills := 0
 var elapsed := 0.0
-var notice := "장수를 소환하고 방어선을 준비하세요."
-var notice_time := 5.0
-var ui:Control
-var minimap:Control
-var sell_button:Button
-var portrait:TextureRect
-var portrait_name:Label
-var round_info:Label
-var squad_icons:Array=[]
-var summary:Label
-var detail:Label
-var tooltip:Label
-var wave_button:Button
-var summon_button:Button
-var recipe_button:Button
-var attack_cmd_button:Button
-var hold_cmd_button:Button
-var pause_button:Button
-var speed_button:Button
-var overlay:Panel
-var overlay_title:Label
-var overlay_body:Label
-var overlay_button:Button
-var codex:Panel
-var codex_open := false
-var rng := RandomNumberGenerator.new()
+var merges := 0
+var summons := 0
+var gambles := 0
+var challenge_kills := 0
+var challenge_cd := [0.0, 0.0, 0.0]
+var missions_done := {}
+var mission_timer := 0.0
+var result := {}
+var danger_timer := 0.0
+var found_this_run: Array = []
+
+# 선택과 명령
+var selection: Array = []
+var selected := -1
+var pending_order := ""
+var dragging := false
+var drag_start := Vector2.ZERO
+var drag_now := Vector2.ZERO
+var touch_mode := false
+var last_click_time := 0.0
+var last_click_uid := -1
 
 func _ready() -> void:
-	Input.emulate_mouse_from_touch=true
+	Input.emulate_mouse_from_touch = true
+	RenderingServer.set_default_clear_color(Color("17121f"))
 	rng.randomize()
-	if persist and FileAccess.file_exists("user://record_v1.txt"):
-		best=int(FileAccess.get_file_as_string("user://record_v1.txt"))
-	battlefield=Battlefield.new();battlefield.game=self;add_child(battlefield)
-	var selection:=Selection.new();selection.game=self;selection.z_index=10;add_child(selection)
-	sfx=SFX.new();add_child(sfx)
-	if persist and FileAccess.file_exists("user://tk_sound.txt"):sfx.muted=FileAccess.get_file_as_string("user://tk_sound.txt")=="off";sfx.music_on=not sfx.muted
-	build_ui()
+	load_save()
+	field = Field.new()
+	field.game = self
+	field.position = Vector2(0, FIELD_Y)
+	add_child(field)
+	sfx = SFX.new()
+	add_child(sfx)
+	sfx.set_music_enabled(save.get("music", true))
+	var layer := CanvasLayer.new()
+	layer.layer = 5
+	add_child(layer)
+	hud = Hud.new()
+	hud.game = self
+	layer.add_child(hud)
 	sfx.music("title")
-	refresh()
 
-func slot_pos(index:int) -> Vector2:
-	return Vector2(184+(index%7)*96,320+(index/7)*86)
-func unit_at(slot:int) -> int:
-	for i in range(units.size()):
-		if units[i].slot==slot:return i
-	return -1
-func empty_slot() -> int:
-	for i in range(MAX_UNITS):
-		if unit_at(i)<0:return i
-	return -1
-func make_unit(id:int, _rank:int, slot:int) -> Dictionary:
-	return {"id":id,"investment":R.material_cost(id),"rank":R.data(id).rank,"slot":slot,"cooldown":.2,"hits":0,"pulse":0.0,"pos":slot_pos(slot),"target":slot_pos(slot),"ordered":false,"face":1.0,"focus_enemy":-1,"auto_enemy":-1,"order":"guard"}
-func announce(message:String) -> void:
-	notice=message;notice_time=4
-func reset_game() -> void:
-	units.clear();enemies.clear();effects.clear();selected_slots.clear();selected=-1;gold=210;lives=30;wave=0;kills=0;upgrade=0;luck_level=0
-	cancel_order();spawn_left=0;spawn_timer=0;break_time=0;paused=false;speed=1;state="build";codex_open=false;codex.hide();headquarters.hide();overlay.hide()
-	announce("장수 6명 소환 → 드래그 부대 선택 → 우클릭 이동")
-	show_story(Campaign.CHAPTERS[0].title,Campaign.CHAPTERS[0].text)
-	sfx.music("battle")
-	refresh()
-func show_story(title:String, body:String, duration:=10.0) -> void:
-	if not story_panel:return
-	story_title.text=title;story_body.text=body;story_time=duration;story_panel.show()
-func toggle_sound() -> void:
-	sfx.muted=not sfx.muted;sfx.set_music_enabled(not sfx.muted)
-	announce("소리 "+("끔" if sfx.muted else "켬")+" [K]")
-	if persist:
-		var f:=FileAccess.open("user://tk_sound.txt",FileAccess.WRITE)
-		if f:f.store_string("off" if sfx.muted else "on")
-func summon_destination(slot:int) -> Vector2:
-	return SUMMON_POINT+Vector2((slot%6-2.5)*26,(slot/6-2.5)*26)
-func summon() -> bool:
-	if state not in ["build","battle"] or paused:return false
-	var slot:=empty_slot()
-	if gold<35:announce("소환에는 금화 35가 필요합니다.");return false
-	if slot<0:announce("진영이 가득 찼습니다. 장수를 조합해 자리를 만드세요.");return false
-	gold-=35
-	var rank:int=R.summon_rank(rng.randi_range(0,9999),luck_level)
-	var pool:Array=R.SUMMON_POOLS[rank]
-	var id:int=pool[rng.randi_range(0,pool.size()-1)]
-	var summoned:=make_unit(id,rank,slot)
-	summoned.investment=35;summoned.pos=SUMMON_POINT;summoned.target=summon_destination(slot);summoned.ordered=true;summoned.order="move"
-	units.append(summoned);selected=slot;selected_slots=[slot]
-	emit({"type":"summon","pos":SUMMON_POINT,"time":.65,"max":.65,"color":R.COLORS[R.data(id).faction]})
-	announce("%s · %s 합류! 조합 버튼에서 유일한 조합식 확인"%[R.RANKS[rank],R.data(id).name])
-	sfx.play("summon",1.0+rank*0.12)
-	refresh();return true
-func open_crafting() -> void:
-	if state not in ["build","battle"]:return
-	codex.mode=0;codex.reset_filters();open_book()
-func recipe_indices(recipe:Dictionary) -> Array:
-	var result:Array=[]
-	for material in recipe.materials:
-		var found:=0
-		var chosen:=unit_at(selected)
-		if material[0]==recipe.base and chosen>=0 and units[chosen].id==recipe.base:
-			result.append(chosen);found=1
-		for i in range(units.size()):
-			if found==material[1]:break
-			if units[i].id==material[0] and not result.has(i):
-				result.append(i);found+=1
-				if found==material[1]:break
-		if found!=material[1]:return []
-	return result
-func consume_recipe(indices:Array, result_id:int, anchor_slot:int) -> bool:
-	var anchor_index:=unit_at(anchor_slot)
-	if anchor_index<0 or not indices.has(anchor_index):return false
-	var source:Dictionary=units[anchor_index];var point:Vector2=source.pos
-	var original_name:String=R.data(source.id).name
-	var investment:=0
-	for i in indices:investment+=units[i].investment
-	indices.sort();indices.reverse()
-	for i in indices:units.remove_at(i)
-	var product:=make_unit(result_id,R.data(result_id).rank,anchor_slot);product.pos=point;product.target=point;product.investment=investment
-	if source.order=="hold":product.order="hold"
-	units.append(product);selected=anchor_slot;selected_slots=selected_slots.filter(func(slot):return unit_at(slot)>=0)
-	if not selected_slots.has(anchor_slot):selected_slots.append(anchor_slot)
-	cancel_order();emit({"type":"summon","pos":point,"time":1.0,"max":1.0,"color":R.RANK_COLORS[product.rank]})
-	announce("보유 재료 %d명 조합 → %s %s · %s 위치에서 합류"%[indices.size(),R.RANKS[product.rank],R.data(result_id).name,original_name])
-	sfx.play("merge",1.0+product.rank*0.08)
-	refresh();return true
-func craft_recipe(index:int) -> bool:
-	if paused or state not in ["build","battle"] or index<0 or index>=recipes.size():return false
-	var recipe:Dictionary=recipes[index];var indices:=recipe_indices(recipe)
-	if indices.is_empty():announce("보유 재료가 부족합니다. 조합표에서 장수의 등급과 수량을 확인하세요.");refresh();return false
-	var anchor:int=unit_at(selected)
-	if anchor<0 or units[anchor].id!=recipe.base:
-		for i in indices:
-			if units[i].id==recipe.base:anchor=i;break
-	return consume_recipe(indices,recipe.result,units[anchor].slot)
-func sell_selected() -> bool:
-	if paused or codex_open or state not in ["build","battle"] or not selected_slots.has(selected):return false
-	var index:=unit_at(selected)
-	if index<0:return false
-	var unit:Dictionary=units[index];var value:int=unit_sale_value(unit)
-	units.remove_at(index);gold+=value;selected_slots.erase(selected)
-	selected=selected_slots[0] if not selected_slots.is_empty() else -1
-	cancel_order();announce("%s 1명 판매 · +%d 금 (투입 금화의 70%%)"%[R.data(unit.id).name,value]);refresh();return true
-func inspect_selected() -> void:
-	var idx:=unit_at(selected)
-	if idx>=0:
-		cancel_order();dragging=false;codex_open=true;headquarters.hide();codex.inspect(units[idx].id);codex.open();refresh()
-	else:
-		open_book()
-func open_book() -> void:
-	cancel_order();dragging=false;codex_open=true;headquarters.hide();codex.open();refresh()
-func unit_sale_value(unit:Dictionary) -> int:
-	return int(floor(unit.investment*.7))
-func open_headquarters() -> void:
-	if state not in ["build","battle"]:return
-	cancel_order();dragging=false;codex.hide();codex_open=true;headquarters.open();refresh()
-func close_modals() -> void:
-	codex_open=false;codex.hide();headquarters.hide();refresh()
-func luck_cost() -> int:
-	return 60+luck_level*40
-func train_luck() -> bool:
-	if paused or state not in ["build","battle"] or luck_level>=R.MAX_LUCK_LEVEL:return false
-	var cost:=luck_cost()
-	if gold<cost:announce("소환 확률 강화에 %d금이 필요합니다."%cost);return false
-	gold-=cost;luck_level+=1
-	var odds:=R.summon_odds(luck_level)
-	announce("소환 연구 %d단계 · 안흔함 %.1f%% · 희귀 %.1f%%"%[luck_level,odds[1]/100.0,odds[2]/100.0]);refresh();return true
-func train_army() -> bool:
-	if paused or state not in ["build","battle"] or upgrade>=10:return false
-	var cost:=80+upgrade*55
-	if gold<cost:announce("전군 훈련에 금화 %d가 필요합니다."%cost);return false
-	gold-=cost;upgrade+=1;announce("전군 훈련 %d단계 · 전체 공격력 +%d%%"%[upgrade,upgrade*12]);refresh();return true
-func start_wave() -> void:
-	if paused or state!="build":return
-	if units.is_empty():announce("먼저 장수를 소환하세요.");return
-	wave+=1;state="battle";spawn_left=12+wave*2;spawn_timer=.1;break_time=0
-	var ch:=Campaign.chapter(wave)
-	announce("제 %d진 · %s"%[wave,"적장 %s 출현! 마지막 적장을 막아내세요."%ch.boss if wave%5==0 else "%s이(가) 진격합니다."%ch.enemy])
-	if wave%5==1 and wave>1:show_story(ch.title,ch.text)
-	sfx.play("boss" if wave%5==0 else "horn")
-	refresh()
-func spawn_enemy() -> void:
-	var boss:bool=wave%5==0 and spawn_left==1
-	var hp:float=(40*pow(1.185,wave-1)+wave*6)*(14 if boss else 1)
-	var elite:bool=not boss and wave>=8 and spawn_left%7==0
-	if elite:hp*=2.1
-	next_uid+=1
-	enemies.append({"uid":next_uid,"distance":0.0,"hp":hp,"max_hp":hp,"speed":(43+wave*.9)*(.67 if boss else 1.0),"boss":boss,"elite":elite,"slow":0.0,"stun":0.0,"burn":0.0,"burn_damage":0.0,"flash":0.0})
-	spawn_left-=1
-func path_pos(distance:float) -> Vector2:
-	var d:=clampf(distance,0,PATH_LENGTH)
-	for i in range(4):
-		var length:float=PATH[i].distance_to(PATH[i+1])
-		if d<=length:return PATH[i].lerp(PATH[i+1],d/length)
-		d-=length
-	return PATH[4]
-func attack(unit:Dictionary) -> void:
-	var stats:=R.stats(unit,upgrade)
-	var origin:Vector2=unit.pos
-	var target:Dictionary={}
-	var furthest:=-1.0
-	for e in enemies:
-		var priority:float=e.distance+(100000 if e.uid==unit.focus_enemy or e.uid==unit.auto_enemy else 0)
-		if e.hp>0 and priority>furthest and origin.distance_to(path_pos(e.distance))<=(48.0 if stats.kind in ["melee","cleave","stun"] else stats.range):
-			target=e;furthest=priority
-	if target.is_empty():return
-	unit.cooldown=stats.rate;unit.hits+=1;unit.pulse=.32
-	unit.face=1.0 if path_pos(target.distance).x>origin.x else -1.0
-	var damage:float=stats.damage
-	for ally in units:
-		if ally!=unit and R.data(ally.id).kind=="aura" and origin.distance_to(ally.pos)<185:
-			damage*=1.2;break
-	var impact:=path_pos(target.distance)
-	var kind:String=stats.kind
-	var color:Color=R.COLORS[R.data(unit.id).faction]
-	if unit.rank>=3:color=R.RANK_COLORS[unit.rank]
-	emit({"type":"shot","from":origin+Vector2(0,-15),"pos":impact,"time":.22,"max":.22,"color":color})
-	if kind in ["cleave","fire","storm"]:
-		var radius:float=150 if unit.rank>=5 else 110 if unit.rank==4 else 85 if kind=="storm" else 58
-		emit({"type":"blast","pos":impact,"time":.35,"max":.35,"color":color,"radius":radius})
-		for e in enemies:
-			if path_pos(e.distance).distance_to(impact)<=radius:
-				e.hp-=damage;e.flash=.14
-				if kind=="fire":e.burn=3.0;e.burn_damage=damage*.20
-				if kind=="storm":e.slow=2.0
-	else:
-		target.hp-=damage;target.flash=.14
-		if kind=="slow":target.slow=2.5
-		if kind=="stun" and unit.hits%4==0:target.stun=1.0
-func _process(dt:float) -> void:
-	if state in ["title","won","lost"] or paused:queue_redraw();return
-	step(dt*speed)
-func step(dt:float) -> void:
-	elapsed+=dt;notice_time=maxf(0,notice_time-dt);hit_cd-=dt;gate_cd-=dt
-	if story_time>0:
-		story_time-=dt
-		if story_time<=0 and story_panel:story_panel.hide()
-	move_army(dt)
-	for effect in effects:effect.time-=dt
-	effects=effects.filter(func(e):return e.time>0)
-	if state=="battle":
-		spawn_timer-=dt
-		if spawn_left>0 and spawn_timer<=0:spawn_enemy();spawn_timer=.7 if wave<10 else .5
-		for e in enemies:
-			e.slow=maxf(0,e.slow-dt);e.stun=maxf(0,e.stun-dt);e.flash=maxf(0,e.flash-dt)
-			if e.burn>0:e.burn=maxf(0,e.burn-dt);e.hp-=e.burn_damage*dt
-			if e.hp>0 and e.stun<=0:e.distance+=e.speed*dt*(.65 if e.slow>0 else 1.0)
-		for u in units:
-			u.cooldown=maxf(0,u.cooldown-dt)
-			if u.cooldown<=0:attack(u)
-		for i in range(enemies.size()-1,-1,-1):
-			var e:Dictionary=enemies[i]
-			if e.hp<=0:
-				gold+=25 if e.boss else 4 if e.elite else 2;kills+=1;enemies.remove_at(i)
-				if e.boss:sfx.play("coin");announce("적장 %s 격파! 군자금 +25"%Campaign.chapter(wave).boss)
-				elif hit_cd<=0:sfx.play("hit",randf_range(.8,1.3));hit_cd=.07
-			elif e.distance>=PATH_LENGTH:
-				lives-=5 if e.boss else 1;enemies.remove_at(i)
-				if gate_cd<=0:sfx.play("gate");gate_cd=.3
-		if lives<=0:end_game(false)
-		elif spawn_left==0 and enemies.is_empty():
-			gold+=65+wave*5
-			if wave>=30:end_game(true)
-			else:state="build";break_time=12;announce("제 %d진 방어 성공 · 군자금 +%d · 12초 뒤 다음 진격"%[wave,65+wave*5])
-	elif state=="build" and wave>0 and break_time>0:
-		break_time=maxf(0,break_time-dt)
-		if break_time<=0:start_wave()
-	refresh();queue_redraw()
-func end_game(won:bool) -> void:
-	state="won" if won else "lost"
-	best=maxi(best,wave if won else maxi(0,wave-1))
-	if persist:
-		var save:=FileAccess.open("user://record_v1.txt",FileAccess.WRITE)
-		if save:save.store_string(str(best))
-	overlay_title.text="천하를 지켜냈다" if won else "방어선이 무너졌다"
-	overlay_body.text="%d / 30진   ·   처치 %d   ·   최고 기록 %d진\n\n%s"%[wave,kills,best,Campaign.EPILOGUE if won else "%s에서 청하성이 무너졌다.\n단일 조합표와 전군 훈련을 활용해 다시 도전하세요."%Campaign.chapter(wave).title]
-	if story_panel:story_panel.hide()
-	sfx.music("title");sfx.play("fanfare" if won else "lose")
-	overlay_button.text="다시 출전";overlay.show();refresh()
-func toggle_pause() -> void:
-	if state in ["build","battle"]:cancel_order();paused=not paused;refresh();queue_redraw()
-func _notification(what:int) -> void:
-	if what==NOTIFICATION_APPLICATION_FOCUS_OUT and state in ["build","battle"]:cancel_order();dragging=false;refresh()
-func emit(effect:Dictionary) -> void:
-	effects.append(effect)
-	if battlefield:battlefield.emit_effect(effect)
-func enemy_by_id(uid:int) -> Dictionary:
-	for enemy in enemies:
-		if enemy.uid==uid and enemy.hp>0:return enemy
+# ───────────── 저장 ─────────────
+func load_save() -> void:
+	if not persist or not FileAccess.file_exists(SAVE_PATH):
+		return
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	if parsed is Dictionary:
+		for k in parsed:
+			save[k] = parsed[k]
+	var ids: Array = []
+	for v in save.found:
+		ids.append(int(v))
+	save.found = ids
+
+func write_save() -> void:
+	if not persist:
+		return
+	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
+	if f:
+		f.store_string(JSON.stringify(save))
+
+func discover(id: int) -> bool:
+	if save.found.has(id):
+		return false
+	save.found.append(id)
+	found_this_run.append(id)
+	write_save()
+	return true
+
+# ───────────── 판 시작/끝 ─────────────
+func new_game(difficulty: int = 1) -> void:
+	diff = clampi(difficulty, 0, 2)
+	state = "play"
+	paused = false
+	speed = 1
+	gold = 100
+	jade = 0
+	wave = 0
+	wave_time = PREP_TIME
+	spawn_left = 0
+	boss_uid = -1
+	boss_time = 0
+	units.clear()
+	enemies.clear()
+	shots.clear()
+	selection.clear()
+	selected = -1
+	pending_order = ""
+	upgrades = [0, 0, 0, 0]
+	kills = 0
+	elapsed = 0
+	merges = 0
+	summons = 0
+	gambles = 0
+	challenge_kills = 0
+	challenge_cd = [0.0, 0.0, 0.0]
+	missions_done = {}
+	found_this_run = []
+	result = {}
+	if field:
+		field.reset()
+		field.set_chapter(0, false)
+	if hud:
+		hud.on_new_game()
+	if sfx:
+		sfx.music("battle")
+	save.games = int(save.games) + 1
+	write_save()
+
+func end_game(won: bool, reason: String = "") -> void:
+	if state != "play":
+		return
+	state = "result"
+	var reached := wave if won else maxi(0, wave - 1)
+	var best: Array = save.best
+	best[diff] = maxi(int(best[diff]), reached)
+	if won:
+		var clears: Array = save.clears
+		clears[diff] = int(clears[diff]) + 1
+	save.kills = int(save.kills) + kills
+	write_save()
+	var top := units.duplicate()
+	top.sort_custom(func(a, b): return a.dmg > b.dmg)
+	result = {"won": won, "reason": reason, "wave": wave, "kills": kills, "time": elapsed, "top": top.slice(0, 5),
+		"found": found_this_run.duplicate(), "best": best[diff], "merges": merges, "summons": summons}
+	pending_order = ""
+	dragging = false
+	if sfx:
+		sfx.music("title" if not won else "victory")
+		sfx.play("fanfare" if won else "lose")
+	if hud:
+		hud.on_result()
+
+func go_title() -> void:
+	state = "title"
+	paused = false
+	units.clear()
+	enemies.clear()
+	shots.clear()
+	selection.clear()
+	selected = -1
+	if field:
+		field.reset()
+	if sfx:
+		sfx.music("title")
+
+func enemy_cap() -> int:
+	return int(D.DIFFS[diff].cap)
+
+# ───────────── 길 ─────────────
+func path_pos(d: float) -> Vector2:
+	if d < ENTRY:
+		return Vector2(-16.0 + d, PT)
+	var t := fmod(d - ENTRY, LOOP)
+	var w := PR - PL
+	var h := PB - PT
+	if t < w:
+		return Vector2(PL + t, PT)
+	t -= w
+	if t < h:
+		return Vector2(PR, PT + t)
+	t -= h
+	if t < w:
+		return Vector2(PR - t, PB)
+	t -= w
+	return Vector2(PL, PB - t)
+
+func path_dir(d: float) -> float:
+	if d < ENTRY:
+		return 1.0
+	var t := fmod(d - ENTRY, LOOP)
+	var w := PR - PL
+	var h := PB - PT
+	if t < w:
+		return 1.0
+	if t < w + h:
+		return 1.0
+	if t < w + h + w:
+		return -1.0
+	return -1.0
+
+# ───────────── 장수 ─────────────
+func make_unit(id: int, pos: Vector2) -> Dictionary:
+	var u := {"uid": next_uid, "id": id, "rank": int(R.data(id).rank), "pos": pos, "anchor": pos, "face": 1.0,
+		"order": "guard", "cd": 0.3, "atk": 0.0, "mana": 0.0, "hits": 0, "investment": R.material_cost(id),
+		"dmg": 0.0, "moving": false, "focus": -1, "haste": 0.0, "born": 0.0, "walk": 0.0, "phase": rng.randf() * 10.0}
+	next_uid += 1
+	return u
+
+func unit_by_uid(uid: int) -> Dictionary:
+	for u in units:
+		if u.uid == uid:
+			return u
 	return {}
-func attack_reach(unit:Dictionary) -> float:
-	return 42.0 if R.data(unit.id).kind in ["melee","cleave","stun"] else R.stats(unit,upgrade).range*.9
-func move_army(dt:float) -> void:
-	for u in units:
-		u.pulse=maxf(0,u.pulse-dt)
-		if u.order=="hold":continue
-		var desired:Vector2=u.target
-		if u.ordered and u.pos.distance_to(u.target)<5:u.ordered=false
-		var kind:String=R.data(u.id).kind
-		if u.order=="attack_move" and state=="battle":
-			var enemy:=enemy_by_id(u.auto_enemy)
-			if enemy.is_empty():
-				var nearest:=maxf(130,R.stats(u,upgrade).range)
-				for e in enemies:
-					var distance:float=u.pos.distance_to(path_pos(e.distance))
-					if e.hp>0 and distance<nearest:nearest=distance;enemy=e
-				u.auto_enemy=-1 if enemy.is_empty() else enemy.uid
-			if not enemy.is_empty():
-				var point:=path_pos(enemy.distance)
-				desired=u.pos if u.pos.distance_to(point)<attack_reach(u) else point
-		elif not u.ordered and kind in ["melee","cleave","stun"] and state=="battle" and u.order!="attack":
-			var nearest:Dictionary={};var distance:=INF
-			for e in enemies:
-				var point:=path_pos(e.distance);var d:float=u.pos.distance_to(point)
-				if e.hp>0 and point.distance_to(u.target)<R.stats(u,upgrade).range and d<distance:nearest=e;distance=d
-			if not nearest.is_empty():
-				var point:=path_pos(nearest.distance)
-				desired=u.pos if distance<39 else point
-		if u.focus_enemy>=0:
-			var focused:=enemy_by_id(u.focus_enemy)
-			if focused.is_empty():
-				u.focus_enemy=-1;u.order="guard";u.target=u.pos;u.ordered=false;desired=u.pos
-			else:
-				var point:=path_pos(focused.distance)
-				desired=u.pos if u.pos.distance_to(point)<attack_reach(u) else point
-		var delta:Vector2=desired-u.pos
-		if delta.length()>1:
-			u.pos=u.pos.move_toward(desired,78*dt)
-			if absf(delta.x)>4:u.face=1.0 if delta.x>0 else -1.0
-		else:
-			u.pos=desired
-	# Holding heroes remain anchored; moving heroes avoid them.
+
+func unit_index(uid: int) -> int:
 	for i in range(units.size()):
-		for j in range(i+1,units.size()):
-			var offset:Vector2=units[i].pos-units[j].pos;var distance:=offset.length()
-			var resting_i:bool=units[i].order=="hold" or (not units[i].ordered and units[i].pos.distance_to(units[i].target)<2)
-			var resting_j:bool=units[j].order=="hold" or (not units[j].ordered and units[j].pos.distance_to(units[j].target)<2)
-			if resting_i and resting_j:continue
-			if distance<20 and distance>.01:
-				var push:=offset.normalized()*minf((20-distance)*.35,dt*40)
-				if units[i].order=="hold" and units[j].order=="hold":continue
-				elif resting_i:units[j].pos-=push*2
-				elif resting_j:units[i].pos+=push*2
-				else:units[i].pos+=push;units[j].pos-=push
-	for u in units:u.pos=Vector2(clampf(u.pos.x,110,834),clampf(u.pos.y,240,670))
-func cancel_order() -> void:
-	pending_order="";Input.set_default_cursor_shape(Input.CURSOR_ARROW)
-func begin_attack_order() -> void:
-	if paused or codex_open or state not in ["build","battle"] or selected_slots.is_empty():return
-	pending_order="attack";dragging=false;Input.set_default_cursor_shape(Input.CURSOR_CROSS)
-	announce("공격 명령 · 좌클릭 적: 집중 공격 / 좌클릭 지면: 공격 이동 / Esc: 취소")
-	refresh()
-func command_stop() -> void:
-	if paused or codex_open or state not in ["build","battle"]:return
-	cancel_order();dragging=false
-	for slot in selected_slots:
-		var index:=unit_at(slot)
-		if index<0:continue
-		var u:Dictionary=units[index]
-		u.order="guard";u.target=u.pos;u.ordered=false;u.focus_enemy=-1;u.auto_enemy=-1
-	announce("정지 · 현재 위치에서 자동 교전");refresh()
-func command_hold() -> void:
-	if paused or codex_open or state not in ["build","battle"]:return
-	cancel_order();dragging=false
-	for slot in selected_slots:
-		var index:=unit_at(slot)
-		if index<0:continue
-		var u:Dictionary=units[index]
-		u.order="hold";u.target=u.pos;u.ordered=false;u.focus_enemy=-1;u.auto_enemy=-1
-	announce("%d명 위치 사수 · 이동·추격 없이 사거리 안의 적만 공격"%selected_slots.size());refresh()
-func command_move(point:Vector2) -> void:
-	if selected_slots.is_empty():return
-	cancel_order()
-	var count:int=selected_slots.size();var columns:int=int(ceil(sqrt(count)))
-	var half:=Vector2((columns-1)*16.5,(ceil(float(count)/columns)-1)*16.5)
-	point=point.clamp(Vector2(110,240)+half,Vector2(834,670)-half)
-	for i in range(count):
-		var idx:=unit_at(selected_slots[i])
-		if idx<0:continue
-		var offset:=Vector2((i%columns-(columns-1)*.5)*33,(i/columns-(ceil(float(count)/columns)-1)*.5)*33)
-		units[idx].target=Vector2(clampf(point.x+offset.x,110,834),clampf(point.y+offset.y,240,670));units[idx].ordered=true;units[idx].focus_enemy=-1;units[idx].auto_enemy=-1;units[idx].order="move"
-	battlefield.move_marker(point)
-	announce("%d명 이동 · 자동 교전"%count)
-func command_at(screen:Vector2, attack_ground:bool=false) -> void:
-	var target_id:=-1;var nearest:=32.0
-	for e in enemies:
-		var distance:float=battlefield.screen_pos(path_pos(e.distance),.9).distance_to(screen)
-		if distance<nearest:nearest=distance;target_id=e.uid
-	command_move(battlefield.ground_point(screen))
-	if target_id>=0:
-		for slot in selected_slots:
-			var idx:=unit_at(slot)
-			if idx>=0:units[idx].focus_enemy=target_id;units[idx].order="attack"
-		announce("%d명 · 지정한 적 집중 공격"%selected_slots.size())
-	elif attack_ground:
-		for slot in selected_slots:
-			var idx:=unit_at(slot)
-			if idx>=0:units[idx].order="attack_move"
-		announce("%d명 공격 이동 · 적 발견 시 교전 후 목적지로 계속 이동"%selected_slots.size())
-func pick_unit(screen:Vector2) -> int:
-	var best_slot:=-1;var distance:=44.0
+		if units[i].uid == uid:
+			return i
+	return -1
+
+func spots() -> Array:
+	"""자리 순서: 길 안쪽 둘레를 고르게 돌아가며 채운 뒤 안쪽 줄로 들어간다"""
+	var rings: Array = [[], [], []]
+	for row in range(6):
+		for col in range(19):
+			var p := Vector2(196 + col * 49, 150 + row * 56)
+			var ring := mini(mini(row, 5 - row), mini(col, 18 - col))
+			if ring < 3:
+				rings[ring].append(p)
+	var out: Array = []
+	for ring in rings:
+		ring.sort_custom(func(a, b): return (a - SUMMON_POINT).angle() < (b - SUMMON_POINT).angle())
+		var n: int = ring.size()
+		var used := {}
+		var i := 0
+		while used.size() < n:
+			var k := int(fmod(i * 0.6180339, 1.0) * n)
+			while used.has(k):
+				k = (k + 1) % n
+			used[k] = true
+			out.append(ring[k])
+			i += 1
+	return out
+
+var _spots_cache: Array = []
+func free_spot(near: Vector2 = SUMMON_POINT) -> Vector2:
+	if _spots_cache.is_empty():
+		_spots_cache = spots()
+	var list: Array = _spots_cache
+	if near != SUMMON_POINT:
+		list = _spots_cache.duplicate()
+		list.sort_custom(func(a, b): return a.distance_squared_to(near) < b.distance_squared_to(near))
+	for p in list:
+		var taken := false
+		for u in units:
+			if u.anchor.distance_to(p) < 30 or (u.moving and u.anchor.distance_to(p) < 30):
+				taken = true
+				break
+		if not taken:
+			return p
+	return SUMMON_POINT + Vector2(rng.randf_range(-200, 200), rng.randf_range(-100, 100))
+
+func add_unit(id: int, from: Vector2, dest: Vector2, investment: int = -1) -> Dictionary:
+	var u := make_unit(id, from)
+	if investment >= 0:
+		u.investment = investment
+	u.anchor = dest
+	u.moving = from.distance_to(dest) > 2
+	units.append(u)
+	discover(id)
+	return u
+
+func can_play() -> bool:
+	return state == "play" and not paused
+
+func summon() -> bool:
+	if not can_play():
+		return false
+	if gold < R.SUMMON_COST:
+		notify("금화가 부족합니다 (소환 %d금)" % R.SUMMON_COST, true)
+		return false
+	if units.size() >= MAX_UNITS:
+		notify("병력이 가득 찼습니다. 조합하거나 판매하세요.", true)
+		return false
+	gold -= R.SUMMON_COST
+	summons += 1
+	var rank := R.summon_rank(rng.randi_range(0, 9999), upgrades[3])
+	var pool: Array = R.SUMMON_POOLS[rank]
+	var id: int = pool[rng.randi_range(0, pool.size() - 1)]
+	var u := add_unit(id, SUMMON_POINT, free_spot())
+	u.investment = R.SUMMON_COST
+	select_only(u.uid)
+	announce_unit(u, "소환")
+	return true
+
+func announce_unit(u: Dictionary, how: String) -> void:
+	if field:
+		field.summon_fx(u.pos, u.rank)
+	if sfx:
+		sfx.play("summon%d" % mini(u.rank, 5))
+	if hud and u.rank >= 1:
+		hud.unit_banner(u.id, how)
+
+func select_only(uid: int) -> void:
+	selection = [uid]
+	selected = uid
+
+# ───────────── 조합 ─────────────
+func recipe_units(recipe: Dictionary) -> Array:
+	"""재료로 쓸 장수 uid 목록 (부족하면 빈 배열). 선택한 기준 장수를 먼저 쓴다."""
+	var used: Array = []
+	var base_uid := -1
+	var sel := unit_by_uid(selected)
+	if not sel.is_empty() and sel.id == recipe.base:
+		base_uid = sel.uid
+	for m in recipe.materials:
+		var need: int = m[1]
+		var got := 0
+		if m[0] == recipe.base and base_uid >= 0:
+			used.append(base_uid)
+			got += 1
+		for u in units:
+			if got >= need:
+				break
+			if u.id == m[0] and not used.has(u.uid):
+				used.append(u.uid)
+				got += 1
+		if got < need:
+			return []
+	return used
+
+func owned_count(id: int) -> int:
+	var n := 0
 	for u in units:
-		var p:Vector2=battlefield.screen_pos(u.pos,1.1);var d:=p.distance_to(screen)
-		if d<distance:distance=d;best_slot=u.slot
-	return best_slot
-func select_same_type(screen:Vector2) -> bool:
-	var slot:=pick_unit(screen)
-	var index:=unit_at(slot)
-	if index<0:return false
-	var id:int=units[index].id
-	selected=slot;selected_slots.clear()
-	for u in units:
-		if u.id==id:selected_slots.append(u.slot)
-	dragging=false
-	announce("%s 전체 선택 · %d명 (모든 등급)"%[R.data(id).name,selected_slots.size()])
-	refresh();queue_redraw();return true
-func select_at(screen:Vector2, additive:bool=false) -> void:
-	var slot:=pick_unit(screen)
-	if slot>=0:
-		selected=slot
-		if not additive:selected_slots=[slot]
-		elif selected_slots.has(slot):selected_slots.erase(slot)
-		else:selected_slots.append(slot)
+		if u.id == id:
+			n += 1
+	return n
+
+func can_craft(recipe: Dictionary) -> bool:
+	return not recipe_units(recipe).is_empty()
+
+func recipes_from_base(id: int) -> Array:
+	var out: Array = []
+	for i in range(R.RECIPES.size()):
+		if R.RECIPES[i].base == id:
+			out.append(i)
+	return out
+
+func craft(index: int) -> bool:
+	if not can_play() or index < 0 or index >= R.RECIPES.size():
+		return false
+	var recipe: Dictionary = R.RECIPES[index]
+	var used := recipe_units(recipe)
+	if used.is_empty():
+		notify("재료가 부족합니다: " + recipe_text(recipe), true)
+		if sfx:
+			sfx.play("deny")
+		return false
+	var base: Dictionary = {}
+	var sel := unit_by_uid(selected)
+	if not sel.is_empty() and used.has(sel.uid) and sel.id == recipe.base:
+		base = sel
 	else:
-		selected=-1;selected_slots.clear()
-	refresh();queue_redraw()
-func _input(event:InputEvent) -> void:
-	if not dragging or not event is InputEventMouseButton:return
-	if event.button_index!=MOUSE_BUTTON_LEFT or event.pressed:return
-	if not Rect2(battlefield.position,battlefield.size).has_point(event.position):
-		dragging=false;refresh();queue_redraw();get_viewport().set_input_as_handled()
-func _unhandled_input(event:InputEvent) -> void:
-	if codex_open:
-		if event is InputEventKey and event.pressed and event.physical_keycode==KEY_ESCAPE:close_modals()
+		for uid in used:
+			var u := unit_by_uid(uid)
+			if u.id == recipe.base:
+				base = u
+				break
+	var invest := 0
+	var froms: Array = []
+	for uid in used:
+		var u := unit_by_uid(uid)
+		invest += int(u.investment)
+		if uid != base.uid:
+			froms.append(u.pos)
+	var spot: Vector2 = base.anchor
+	var pos: Vector2 = base.pos
+	var hold: bool = base.order == "hold"
+	units = units.filter(func(u): return not used.has(u.uid))
+	selection = selection.filter(func(uid): return not used.has(uid))
+	var p := add_unit(recipe.result, pos, spot, invest)
+	p.moving = false
+	p.pos = pos
+	if hold:
+		p.order = "hold"
+	merges += 1
+	select_only(p.uid)
+	if field:
+		field.merge_fx(froms, pos, p.rank)
+	if sfx:
+		sfx.play("merge" if p.rank < 3 else "legend")
+	if hud:
+		hud.unit_banner(p.id, "조합")
+		if p.rank >= 3:
+			hud.flash(R.RANK_COLORS[p.rank])
+	return true
+
+func recipe_text(recipe: Dictionary) -> String:
+	var parts: Array = []
+	for m in recipe.materials:
+		parts.append("%s%s" % [R.title(m[0]), (" ×%d" % m[1]) if m[1] > 1 else ""])
+	return " + ".join(parts)
+
+# ───────────── 판매 · 훈련 · 점괘 · 도전 ─────────────
+func sell_value(u: Dictionary) -> int:
+	return int(floor(u.investment * 0.7))
+
+func sell(uid: int) -> bool:
+	if not can_play():
+		return false
+	var i := unit_index(uid)
+	if i < 0:
+		return false
+	var u: Dictionary = units[i]
+	var value := sell_value(u)
+	gold += value
+	units.remove_at(i)
+	selection.erase(uid)
+	selected = selection[0] if not selection.is_empty() else -1
+	if field:
+		field.float_text(u.pos + Vector2(0, -30), "+%d" % value, Color("ffe066"))
+		field.sparkle(u.pos, Color("ffe066"), 10)
+	if sfx:
+		sfx.play("coin")
+	return true
+
+func sell_selected() -> bool:
+	if selected < 0:
+		return false
+	return sell(selected)
+
+func upgrade_cost(track: int) -> int:
+	var lv: int = upgrades[track]
+	match track:
+		0: return 30 + lv * 15
+		1: return 60 + lv * 30
+		2: return 120 + lv * 50
+		_: return 50 + lv * 40
+
+func train(track: int) -> bool:
+	if not can_play() or upgrades[track] >= D.UPGRADE_MAX[track]:
+		return false
+	var cost := upgrade_cost(track)
+	if gold < cost:
+		notify("훈련에 금화 %d가 필요합니다." % cost, true)
+		if sfx:
+			sfx.play("deny")
+		return false
+	gold -= cost
+	upgrades[track] += 1
+	if sfx:
+		sfx.play("upgrade")
+	if field:
+		for u in units:
+			if track == 3 or R.upgrade_track(u.id) == track:
+				field.sparkle(u.pos, Color("8cff9a"), 3)
+	return true
+
+func gamble(kind: int) -> bool:
+	if not can_play():
+		return false
+	var g: Dictionary = D.GAMBLES[kind]
+	if jade < int(g.cost_jade) or gold < int(g.cost_gold):
+		notify("%s: %s" % [g.name, "보옥이 부족합니다" if g.cost_jade > 0 else "금화가 부족합니다"], true)
+		if sfx:
+			sfx.play("deny")
+		return false
+	if kind < 3 and units.size() >= MAX_UNITS:
+		notify("병력이 가득 찼습니다.", true)
+		return false
+	jade -= int(g.cost_jade)
+	gold -= int(g.cost_gold)
+	gambles += 1
+	if kind < 3:
+		var pool: Array = R.SUMMON_POOLS[1] if kind == 0 else (R.SUMMON_POOLS[2] if kind == 1 else [9, 10, 11])
+		var id: int = pool[rng.randi_range(0, pool.size() - 1)]
+		var u := add_unit(id, SUMMON_POINT, free_spot())
+		u.investment = R.material_cost(id)
+		select_only(u.uid)
+		announce_unit(u, "점괘")
+		if kind == 2 and hud:
+			hud.flash(R.RANK_COLORS[3])
+		return true
+	var roll := rng.randi_range(0, 99)
+	var win := 0 if roll < 50 else (30 if roll < 75 else (60 if roll < 90 else 120))
+	gold += win
+	if hud:
+		hud.gamble_result(win)
+	if sfx:
+		sfx.play("coin" if win > 0 else "deny")
+		if win >= 120:
+			sfx.play("fanfare")
+	return true
+
+func challenge_ready(i: int) -> bool:
+	if challenge_cd[i] > 0 or wave < int(D.CHALLENGES[i].unlock):
+		return false
+	for e in enemies:
+		if e.kind == "side" and e.side == i:
+			return false
+	return true
+
+func challenge(i: int) -> bool:
+	if not can_play() or not challenge_ready(i):
+		return false
+	var c: Dictionary = D.CHALLENGES[i]
+	var e := spawn_enemy("side", i)
+	e.hp = grunt_hp(maxi(wave, 1)) * float(c.hp)
+	e.max = e.hp
+	e.timer = D.CHALLENGE_TIME
+	e.spd = 70.0
+	challenge_cd[i] = float(c.cooldown)
+	if hud:
+		hud.big_banner(c.name + " 출현!", "%d초 안에 처치하면 보상" % int(D.CHALLENGE_TIME), Color("ffb84a"))
+	if sfx:
+		sfx.play("horn")
+	return true
+
+# ───────────── 진(웨이브) ─────────────
+func grunt_hp(w: int) -> float:
+	return (24.0 * pow(HP_GROWTH, w - 1) + w * 6.0) * float(D.DIFFS[diff].hp)
+
+func wave_bonus(w: int) -> int:
+	return 20 + w * 3
+
+func begin_wave() -> void:
+	wave += 1
+	var ch := D.chapter(wave)
+	if wave > 1 and (wave - 1) % 5 == 0 and field:
+		field.set_chapter(D.chapter_index(wave), true)
+	if (wave - 1) % 5 == 0 and hud:
+		hud.chapter_banner(D.chapter_index(wave))
+	gold += wave_bonus(wave)
+	if wave % 5 == 0:
+		var b := spawn_enemy("boss", D.chapter_index(wave))
+		boss_uid = b.uid
+		boss_time = float(D.DIFFS[diff].boss_time)
+		wave_time = boss_time
+		# 적장과 함께 호위병도 밀려온다: 적장만 노리면 한도가 차오른다
+		spawn_left = int(round(WAVE_COUNT * 0.5 * float(ch.count)))
+		spawn_cd = 1.5
+		if hud:
+			hud.boss_banner(ch.boss, boss_time)
+		if sfx:
+			sfx.play("boss")
+	else:
+		spawn_left = int(round(WAVE_COUNT * float(ch.count)))
+		spawn_cd = 0.0
+		wave_time = WAVE_TIME
+		if hud and (wave - 1) % 5 != 0:
+			hud.wave_banner(wave)
+		if sfx:
+			sfx.play("horn")
+
+func call_next_wave() -> bool:
+	"""남은 준비 시간을 금화로 바꾸고 다음 진을 바로 부른다"""
+	if not can_play() or wave >= WAVES or spawn_left > 0 or boss_alive():
+		return false
+	var bonus := int(wave_time)
+	gold += bonus
+	if bonus > 0 and hud:
+		hud.toast("다음 진 조기 호출 · +%d금" % bonus, Color("ffe066"))
+	begin_wave()
+	return true
+
+func boss_alive() -> bool:
+	return not enemy_by_uid(boss_uid).is_empty()
+
+func spawn_enemy(kind: String, idx: int) -> Dictionary:
+	var ch := D.chapter(maxi(wave, 1))
+	var hp := grunt_hp(maxi(wave, 1)) * float(ch.hp)
+	var spd := (78.0 + wave * 1.2) * float(ch.speed)
+	var e := {"uid": next_uid, "kind": kind, "sprite": idx, "d": 0.0, "hp": hp, "max": hp, "spd": spd, "slow": 0.0,
+		"stun": 0.0, "burn": 0.0, "burn_dps": 0.0, "flash": 0.0, "elite": false, "side": -1, "timer": 0.0,
+		"pos": path_pos(0), "dir": 1.0, "dead": false, "phase": rng.randf() * 4.0}
+	next_uid += 1
+	if kind == "grunt":
+		e.sprite = int(ch.sprite)
+		if wave >= 6 and spawn_left % 9 == 4:
+			e.elite = true
+			e.hp *= 3.2
+			e.max = e.hp
+	elif kind == "boss":
+		e.hp = hp * (BOSS_BASE + wave * BOSS_PER)
+		e.max = e.hp
+		e.spd = spd * 0.55
+		e.sprite = int(ch.boss_sprite)
+	elif kind == "side":
+		e.side = idx
+		e.sprite = int(D.CHALLENGES[idx].sprite)
+	enemies.append(e)
+	return e
+
+func enemy_by_uid(uid: int) -> Dictionary:
+	if uid < 0:
+		return {}
+	for e in enemies:
+		if e.uid == uid and not e.dead:
+			return e
+	return {}
+
+func alive_count() -> int:
+	var n := 0
+	for e in enemies:
+		if not e.dead:
+			n += 1
+	return n
+
+# ───────────── 시뮬레이션 ─────────────
+func _process(dt: float) -> void:
+	if state == "play" and not paused:
+		var t := minf(dt, 0.05) * speed
+		# 큰 배속에서도 안정적으로: 잘게 나눠 계산
+		var n := int(ceil(t / 0.034))
+		for i in range(n):
+			step(t / n)
+
+func step(dt: float) -> void:
+	if state != "play":
+		return
+	elapsed += dt
+	for i in range(3):
+		challenge_cd[i] = maxf(0.0, challenge_cd[i] - dt)
+	update_wave(dt)
+	update_enemies(dt)
+	update_units(dt)
+	update_shots(dt)
+	cleanup()
+	mission_timer -= dt
+	if mission_timer <= 0:
+		mission_timer = 0.5
+		check_missions()
+	if state != "play":
+		return
+	var count := alive_count()
+	if count >= enemy_cap():
+		end_game(false, "적이 %d명까지 쌓여 진영이 무너졌습니다." % enemy_cap())
+		return
+	if count >= enemy_cap() * 0.75:
+		danger_timer -= dt
+		if danger_timer <= 0:
+			danger_timer = 2.0
+			if sfx:
+				sfx.play("alarm")
+	else:
+		danger_timer = 0.0
+
+func update_wave(dt: float) -> void:
+	wave_time -= dt
+	if wave == 0:
+		if wave_time <= 0:
+			begin_wave()
+		return
+	if spawn_left > 0:
+		spawn_cd -= dt
+		if spawn_cd <= 0:
+			spawn_enemy("grunt", 0)
+			spawn_left -= 1
+			spawn_cd = 0.52
+	if boss_uid >= 0:
+		if boss_alive():
+			boss_time -= dt
+			if boss_time <= 0:
+				end_game(false, "적장 %s을(를) 제한 시간 안에 잡지 못했습니다." % D.chapter(wave).boss)
+				return
+		else:
+			boss_uid = -1
+	if wave_time <= 0 and wave < WAVES:
+		begin_wave()
+
+func update_enemies(dt: float) -> void:
+	for e in enemies:
+		if e.dead:
+			continue
+		e.flash = maxf(0.0, e.flash - dt)
+		e.slow = maxf(0.0, e.slow - dt)
+		if e.burn > 0:
+			e.burn = maxf(0.0, e.burn - dt)
+			hurt(e, e.burn_dps * dt, null, false, false)
+			if e.dead:
+				continue
+		if e.stun > 0:
+			e.stun = maxf(0.0, e.stun - dt)
+		else:
+			e.d += e.spd * dt * (0.62 if e.slow > 0 else 1.0)
+		e.pos = path_pos(e.d)
+		e.dir = path_dir(e.d)
+		if e.kind == "side":
+			e.timer -= dt
+			if e.timer <= 0:
+				e.dead = true
+				e.escaped = true
+				if hud:
+					hud.toast("%s이(가) 달아났습니다" % D.CHALLENGES[e.side].name, Color("c8c8d8"))
+
+func aura_units() -> Array:
+	var out: Array = []
+	for u in units:
+		if R.data(u.id).kind == "aura":
+			out.append(u)
+	return out
+
+func damage_mult(u: Dictionary, auras: Array) -> float:
+	var m: float = 1.0 + upgrades[R.upgrade_track(u.id)] * 0.1
+	for a in auras:
+		if a.uid != u.uid and a.pos.distance_to(u.pos) < 190:
+			m *= 1.2
+			break
+	return m
+
+func reach(u: Dictionary) -> float:
+	return MELEE_REACH if R.is_melee(u.id) else float(R.data(u.id).range)
+
+func find_target(u: Dictionary, r: float) -> Dictionary:
+	var f := enemy_by_uid(u.focus)
+	if not f.is_empty() and f.pos.distance_to(u.pos) <= r:
+		return f
+	var best: Dictionary = {}
+	var score := -INF
+	var melee := R.is_melee(u.id)
+	for e in enemies:
+		if e.dead:
+			continue
+		var dist: float = e.pos.distance_to(u.pos)
+		if dist > r:
+			continue
+		var s: float = (-dist if melee else e.d) + (100000.0 if e.kind == "boss" and not melee else 0.0)
+		if s > score:
+			score = s
+			best = e
+	return best
+
+func update_units(dt: float) -> void:
+	var auras := aura_units()
+	for u in units:
+		u.born += dt
+		u.atk = maxf(0.0, u.atk - dt)
+		u.haste = maxf(0.0, u.haste - dt)
+		u.cd -= dt * (1.5 if u.haste > 0 else 1.0)
+		var r := reach(u)
+		var target := find_target(u, r)
+		var dest: Vector2 = u.pos
+		var melee := R.is_melee(u.id)
+		match u.order:
+			"move":
+				dest = u.anchor
+				if u.pos.distance_to(u.anchor) < 3:
+					u.order = "guard"
+			"amove":
+				dest = u.anchor if target.is_empty() else u.pos
+				if u.pos.distance_to(u.anchor) < 3:
+					u.order = "guard"
+			"attack":
+				var f := enemy_by_uid(u.focus)
+				if f.is_empty():
+					u.order = "guard"
+					u.focus = -1
+					u.anchor = u.pos
+				else:
+					dest = u.pos if f.pos.distance_to(u.pos) <= r * 0.92 else f.pos
+					if f.pos.distance_to(u.pos) <= r:
+						target = f
+			"hold":
+				dest = u.pos
+			_:
+				dest = u.anchor
+				if melee and target.is_empty():
+					# 근접 장수: 자기 자리에서 사거리(경계 반경) 안의 적을 쫓아간다
+					var leash: float = float(R.data(u.id).range)
+					var near: Dictionary = {}
+					var nd := INF
+					for e in enemies:
+						if e.dead:
+							continue
+						var da: float = e.pos.distance_to(u.anchor)
+						if da < leash:
+							var du: float = e.pos.distance_to(u.pos)
+							if du < nd:
+								nd = du
+								near = e
+					if not near.is_empty():
+						dest = near.pos
+				elif melee and not target.is_empty():
+					dest = u.pos
+		if u.moving or u.order in ["move", "amove"] or dest.distance_to(u.pos) > 2:
+			var to: Vector2 = dest - u.pos
+			var dist: float = to.length()
+			if dist > 2:
+				var stop_at := 0.0 if u.order in ["move", "amove", "guard"] and dest == u.anchor else MELEE_REACH * 0.7
+				if dist > stop_at:
+					u.pos += to / dist * minf(dist - stop_at, MOVE_SPEED * dt)
+					u.walk += dt
+					if absf(to.x) > 3:
+						u.face = signf(to.x)
+			else:
+				u.pos = dest
+				u.moving = false
+		else:
+			u.moving = false
+		u.pos.x = clampf(u.pos.x, PL + 14, PR - 14)
+		u.pos.y = clampf(u.pos.y, PT + 22, PB - 10)
+		if u.cd <= 0 and not target.is_empty():
+			attack(u, target, auras)
+	separate(dt)
+
+func separate(dt: float) -> void:
+	for i in range(units.size()):
+		var a: Dictionary = units[i]
+		for j in range(i + 1, units.size()):
+			var b: Dictionary = units[j]
+			var off: Vector2 = a.pos - b.pos
+			var dist := off.length()
+			if dist < 24 and dist > 0.01:
+				var a_rest: bool = a.order == "hold" or (not a.moving and a.pos.distance_to(a.anchor) < 3)
+				var b_rest: bool = b.order == "hold" or (not b.moving and b.pos.distance_to(b.anchor) < 3)
+				if a_rest and b_rest:
+					continue
+				var push := off / dist * minf((24 - dist) * 0.5, 60 * dt)
+				if a_rest:
+					b.pos -= push
+				elif b_rest:
+					a.pos += push
+				else:
+					a.pos += push * 0.5
+					b.pos -= push * 0.5
+
+func attack(u: Dictionary, target: Dictionary, auras: Array) -> void:
+	var st := R.stats(u, 0)
+	var dmg: float = st.damage * damage_mult(u, auras)
+	var crit := rng.randf() < 0.1
+	if crit:
+		dmg *= 2.0
+	u.cd = st.rate
+	u.atk = 0.22
+	u.hits += 1
+	if absf(target.pos.x - u.pos.x) > 4:
+		u.face = signf(target.pos.x - u.pos.x)
+	var kind: String = st.kind
+	var col: Color = R.COLORS[R.data(u.id).faction]
+	match kind:
+		"melee":
+			hurt(target, dmg, u, crit, crit)
+			if field:
+				field.slash(target.pos, u.face, col, false)
+		"stun":
+			hurt(target, dmg, u, crit, crit)
+			if u.hits % 4 == 0:
+				target.stun = maxf(target.stun, 1.0)
+				if field:
+					field.stars(target.pos)
+			if field:
+				field.impact(target.pos, col)
+		"cleave":
+			var rad: float = 48.0 + u.rank * 12.0
+			area(target.pos, rad, dmg, u, crit)
+			if field:
+				field.slash(target.pos, u.face, col, true, rad)
+		"storm":
+			var rad2: float = 50.0 + u.rank * 10.0
+			area(target.pos, rad2, dmg, u, crit, "slow")
+			if field:
+				field.bolt(target.pos, rad2, Color("b8a8ff") if u.rank < 4 else R.RANK_COLORS[u.rank])
+			if sfx:
+				sfx.play("zap", rng.randf_range(0.9, 1.2))
+		_:
+			shots.append({"pos": u.pos + Vector2(u.face * 10, -22), "target": target.uid, "last": target.pos, "kind": kind,
+				"dmg": dmg, "crit": crit, "unit": u.uid, "rank": u.rank, "speed": 620.0 if kind == "rapid" else 460.0, "col": col})
+	if u.rank >= 2:
+		u.mana += 14.0 * st.rate
+		if u.mana >= 100.0:
+			u.mana = 0.0
+			cast_skill(u, target, dmg / (2.0 if crit else 1.0))
+	if sfx and kind in ["melee", "cleave", "stun"]:
+		sfx.play("hit", rng.randf_range(0.85, 1.25))
+
+func area(center: Vector2, rad: float, dmg: float, u, crit: bool, effect: String = "") -> void:
+	for e in enemies:
+		if e.dead:
+			continue
+		if e.pos.distance_to(center) <= rad:
+			hurt(e, dmg, u, crit, crit)
+			if effect == "slow":
+				e.slow = maxf(e.slow, 2.0)
+			elif effect == "burn":
+				e.burn = 3.0
+				e.burn_dps = maxf(e.burn_dps if e.burn > 0 else 0.0, dmg * 0.22)
+			elif effect == "stun":
+				e.stun = maxf(e.stun, 1.5)
+
+func cast_skill(u: Dictionary, target: Dictionary, base: float) -> void:
+	var kind: String = R.data(u.id).kind
+	var col: Color = R.RANK_COLORS[u.rank]
+	if field:
+		field.skill_name(u.pos, R.skill_name(u.id), col)
+	if sfx:
+		sfx.play("skill")
+	match kind:
+		"cleave", "melee":
+			area(target.pos, 120.0, base * 4.0, u, false)
+			if field:
+				field.slash(target.pos, u.face, col, true, 120.0)
+				field.shake(4)
+		"storm":
+			var pool := enemies.filter(func(e): return not e.dead and e.pos.distance_to(u.pos) < float(R.data(u.id).range) * 1.3)
+			pool.shuffle()
+			for i in range(mini(6, pool.size())):
+				var e: Dictionary = pool[i]
+				area(e.pos, 40.0, base * 3.0, u, false, "slow")
+				if field:
+					field.bolt(e.pos, 40.0, col)
+		"fire":
+			area(target.pos, 110.0, base * 3.0, u, false, "burn")
+			if field:
+				field.fire_burst(target.pos, 110.0)
+				field.shake(3)
+		"rapid":
+			var pool2 := enemies.filter(func(e): return not e.dead and e.pos.distance_to(u.pos) < float(R.data(u.id).range) * 1.2)
+			pool2.sort_custom(func(a, b): return a.d > b.d)
+			for i in range(mini(8, pool2.size())):
+				shots.append({"pos": u.pos + Vector2(u.face * 10, -24), "target": pool2[i].uid, "last": pool2[i].pos, "kind": "rapid",
+					"dmg": base * 2.5, "crit": false, "unit": u.uid, "rank": u.rank, "speed": 700.0, "col": col})
+		"stun":
+			area(target.pos, 110.0, base * 3.0, u, false, "stun")
+			if field:
+				field.quake(target.pos, 110.0)
+				field.shake(5)
+		"aura":
+			for a in units:
+				if a.pos.distance_to(u.pos) < 240:
+					a.haste = 6.0
+			hurt(target, base * 3.0, u, false, true)
+			if field:
+				field.war_drum(u.pos)
+		"slow":
+			area(target.pos, 90.0, base * 2.0, u, false, "slow")
+
+func update_shots(dt: float) -> void:
+	var keep: Array = []
+	for s in shots:
+		var t := enemy_by_uid(s.target)
+		if not t.is_empty():
+			s.last = t.pos
+		var aim: Vector2 = s.last + Vector2(0, -12)
+		var to: Vector2 = aim - s.pos
+		var step_len: float = s.speed * dt
+		if to.length() <= step_len + 4:
+			land_shot(s, t)
+		else:
+			s.pos += to.normalized() * step_len
+			keep.append(s)
+	shots = keep
+
+func land_shot(s: Dictionary, t: Dictionary) -> void:
+	var u := unit_by_uid(s.unit)
+	var src = null if u.is_empty() else u
+	match s.kind:
+		"fire":
+			var rad: float = 40.0 + s.rank * 10.0
+			area(s.last, rad, s.dmg, src, s.crit, "burn")
+			if field:
+				field.fire_burst(s.last, rad)
+		_:
+			if t.is_empty():
+				return
+			hurt(t, s.dmg, src, s.crit, s.crit)
+			if s.kind == "slow":
+				t.slow = maxf(t.slow, 2.5)
+			if field:
+				field.impact(t.pos, s.col)
+
+func hurt(e: Dictionary, amount: float, u, crit: bool, show: bool) -> void:
+	if e.dead or amount <= 0:
+		return
+	var dealt := minf(amount, e.hp)
+	e.hp -= amount
+	e.flash = 0.09
+	if u != null:
+		u.dmg += dealt
+	if field and (show or (e.kind != "grunt" and amount > e.max * 0.02)):
+		field.damage_number(e.pos, amount, crit)
+	if e.hp <= 0:
+		e.dead = true
+		on_kill(e)
+
+func on_kill(e: Dictionary) -> void:
+	kills += 1
+	var g := 1
+	if e.elite:
+		g = 5
+	if e.kind == "boss":
+		g = 100 + wave * 5
+		jade += 2 + D.chapter_index(wave)
+		if hud:
+			hud.big_banner("적장 %s 격파!" % D.chapter(wave).boss, "+%d금 · 보옥 +%d" % [g, 2 + D.chapter_index(wave)], Color("ffd166"))
+		if field:
+			field.shake(8)
+			field.boss_death(e.pos)
+		if sfx:
+			sfx.play("fanfare")
+		if wave >= WAVES:
+			gold += g
+			end_game(true)
+			return
+		wave_time = minf(wave_time, 6.0)
+	elif e.kind == "side":
+		var c: Dictionary = D.CHALLENGES[e.side]
+		g = int(c.gold)
+		jade += int(c.jade)
+		challenge_kills += 1
+		if hud:
+			hud.big_banner("%s 토벌!" % c.name, ("+%d금 " % g if g > 0 else "") + ("보옥 +%d" % c.jade if c.jade > 0 else ""), Color("8cffc0"))
+		if field:
+			field.shake(5)
+			field.boss_death(e.pos)
+		if sfx:
+			sfx.play("fanfare")
+	gold += g
+	if field:
+		field.death_fx(e)
+		if g > 1:
+			field.float_text(e.pos + Vector2(0, -34), "+%d" % g, Color("ffe066"))
+	if sfx and e.kind == "grunt":
+		sfx.play("pop", rng.randf_range(0.8, 1.3))
+
+func cleanup() -> void:
+	enemies = enemies.filter(func(e): return not e.dead)
+
+# ───────────── 미션 ─────────────
+func mission_progress(m: Dictionary) -> Array:
+	match String(m.kind):
+		"merges": return [merges, m.need]
+		"kills": return [kills, m.need]
+		"gambles": return [gambles, m.need]
+		"challenges": return [challenge_kills, m.need]
+		"upgrades": return [upgrades[0] + upgrades[1] + upgrades[2] + upgrades[3], m.need]
+		"rank":
+			var top := 0
+			for u in units:
+				if u.rank >= int(m.need):
+					top = 1
+			return [top, 1]
+		"count_rank1":
+			var n := 0
+			for u in units:
+				if u.rank == 1:
+					n += 1
+			return [n, m.need]
+		"distinct_rank0":
+			var ids := {}
+			for u in units:
+				if u.rank == 0:
+					ids[u.id] = true
+			return [ids.size(), m.need]
+		"names":
+			var have := 0
+			for name in m.names:
+				for u in units:
+					if R.data(u.id).name == name:
+						have += 1
+						break
+			return [have, m.names.size()]
+	return [0, 1]
+
+func check_missions() -> void:
+	for m in D.MISSIONS:
+		if missions_done.has(m.id):
+			continue
+		var p := mission_progress(m)
+		if p[0] >= p[1]:
+			missions_done[m.id] = true
+			gold += int(m.gold)
+			jade += int(m.jade)
+			if hud:
+				var reward := ("+%d금 " % m.gold if m.gold > 0 else "") + ("보옥 +%d" % m.jade if m.jade > 0 else "")
+				hud.toast("미션 완료 · %s  %s" % [m.name, reward], Color("8cffc0"))
+			if sfx:
+				sfx.play("mission")
+
+# ───────────── 명령 ─────────────
+func selected_units() -> Array:
+	var out: Array = []
+	for uid in selection:
+		var u := unit_by_uid(uid)
+		if not u.is_empty():
+			out.append(u)
+	return out
+
+func prune_selection() -> void:
+	selection = selection.filter(func(uid): return unit_index(uid) >= 0)
+	if not selection.has(selected):
+		selected = selection[0] if not selection.is_empty() else -1
+
+func command_move(point: Vector2, attack_move: bool = false) -> void:
+	var list := selected_units()
+	if list.is_empty():
+		return
+	var cols := int(ceil(sqrt(list.size())))
+	var rows := int(ceil(float(list.size()) / cols))
+	for i in range(list.size()):
+		var u: Dictionary = list[i]
+		var off := Vector2((i % cols - (cols - 1) * 0.5) * 34, (i / cols - (rows - 1) * 0.5) * 34)
+		var p := point + off
+		p.x = clampf(p.x, PL + 14, PR - 14)
+		p.y = clampf(p.y, PT + 22, PB - 10)
+		u.anchor = p
+		u.order = "amove" if attack_move else "move"
+		u.moving = true
+		u.focus = -1
+	if field:
+		field.move_marker(point, attack_move)
+	if sfx:
+		sfx.play("click")
+
+func enemy_at(point: Vector2, radius: float = 30.0) -> Dictionary:
+	var best: Dictionary = {}
+	var bd := radius
+	for e in enemies:
+		if e.dead:
+			continue
+		var big := 1.6 if e.kind != "grunt" else 1.0
+		var d: float = (e.pos + Vector2(0, -14 * big)).distance_to(point)
+		if d < bd * big:
+			bd = d
+			best = e
+	return best
+
+func command_at(point: Vector2, attack_move: bool = false) -> void:
+	var e := enemy_at(point)
+	if not e.is_empty() and not selection.is_empty():
+		for u in selected_units():
+			u.focus = e.uid
+			u.order = "attack"
+		if field:
+			field.target_marker(e.uid)
+		if sfx:
+			sfx.play("click")
+		return
+	command_move(point, attack_move)
+
+func command_stop() -> void:
+	for u in selected_units():
+		u.order = "guard"
+		u.anchor = u.pos
+		u.focus = -1
+		u.moving = false
+
+func command_hold() -> void:
+	for u in selected_units():
+		u.order = "hold"
+		u.anchor = u.pos
+		u.focus = -1
+		u.moving = false
+
+func unit_at(point: Vector2) -> Dictionary:
+	var best: Dictionary = {}
+	var bd := 26.0
+	for u in units:
+		var d: float = (u.pos + Vector2(0, -18)).distance_to(point)
+		if d < bd:
+			bd = d
+			best = u
+	return best
+
+func select_at(point: Vector2, additive: bool, double: bool) -> void:
+	var u := unit_at(point)
+	if u.is_empty():
+		if not additive:
+			selection.clear()
+			selected = -1
+		return
+	if double:
+		selection.clear()
+		for o in units:
+			if o.id == u.id:
+				selection.append(o.uid)
+		selected = u.uid
+		return
+	if additive:
+		if selection.has(u.uid):
+			selection.erase(u.uid)
+		else:
+			selection.append(u.uid)
+		prune_selection()
+		if selection.has(u.uid):
+			selected = u.uid
+	else:
+		select_only(u.uid)
+	if sfx:
+		sfx.play("select", 1.0 + u.rank * 0.05)
+
+func box_select(rect: Rect2, additive: bool) -> void:
+	if not additive:
+		selection.clear()
+	for u in units:
+		if rect.grow(8).has_point(u.pos + Vector2(0, -14)) and not selection.has(u.uid):
+			selection.append(u.uid)
+	prune_selection()
+	if not selection.is_empty() and not selection.has(selected):
+		selected = selection[0]
+
+func select_all() -> void:
+	selection.clear()
+	for u in units:
+		selection.append(u.uid)
+	selected = selection[0] if not selection.is_empty() else -1
+
+func begin_attack_order() -> void:
+	if selection.is_empty():
+		return
+	pending_order = "attack"
+	Input.set_default_cursor_shape(Input.CURSOR_CROSS)
+
+func cancel_order() -> void:
+	pending_order = ""
+	Input.set_default_cursor_shape(Input.CURSOR_ARROW)
+
+func notify(text: String, warn: bool = false) -> void:
+	if hud:
+		hud.toast(text, Color("ff9a8a") if warn else Color("ffffff"))
+
+func toggle_pause() -> void:
+	if state == "play":
+		paused = not paused
+
+func toggle_speed() -> void:
+	speed = 1 if speed >= 3 else speed + 1
+
+func toggle_music() -> void:
+	save.music = not bool(save.get("music", true))
+	sfx.set_music_enabled(save.music)
+	write_save()
+
+# ───────────── 입력 ─────────────
+func to_field(p: Vector2) -> Vector2:
+	return p - Vector2(0, FIELD_Y)
+
+func in_field(p: Vector2) -> bool:
+	return p.y >= FIELD_Y and p.y < FIELD_Y + FIELD_H
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch or event is InputEventScreenDrag:
+		touch_mode = true
+	elif event is InputEventMouseMotion and event.relative.length() > 0 and event.device != -1 and not Input.is_emulating_mouse_from_touch():
+		pass
+	if hud and hud.handle_input(event):
+		get_viewport().set_input_as_handled()
+		return
+	if state != "play":
 		return
 	if event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
-			KEY_SPACE:summon()
-			KEY_M:open_crafting()
-			KEY_DELETE, KEY_BACKSPACE:sell_selected()
-			KEY_N:start_wave()
-			KEY_U:open_headquarters()
-			KEY_TAB, KEY_F8:open_book()
-			KEY_ESCAPE:
-				if pending_order!="":cancel_order();announce("공격 명령 취소");refresh()
-				else:selected=-1;selected_slots.clear();refresh()
+			KEY_SPACE: summon()
+			KEY_DELETE, KEY_BACKSPACE: sell_selected()
+			KEY_N: call_next_wave()
+			KEY_P: toggle_pause()
+			KEY_F: toggle_speed()
+			KEY_H: command_hold()
+			KEY_S: command_stop()
 			KEY_A:
 				if event.ctrl_pressed or event.meta_pressed:
-					cancel_order();selected_slots.clear()
-					for u in units:selected_slots.append(u.slot)
-					if not selected_slots.is_empty():selected=selected_slots[0]
-					refresh()
-				else:begin_attack_order()
-			KEY_H:command_hold()
-			KEY_K:toggle_sound()
-			KEY_S:command_stop()
-	if paused or state not in ["build","battle"]:return
-	if event is InputEventKey and event.pressed and event.physical_keycode==KEY_HOME:battlefield.focus=Vector3.ZERO;battlefield.zoom=24;battlefield.set_camera()
-	if event is InputEventMouseButton:
-		if not Rect2(battlefield.position,battlefield.size).has_point(event.position):return
-		if event.button_index==MOUSE_BUTTON_WHEEL_UP and event.pressed:battlefield.zoom=maxf(16,battlefield.zoom-2);battlefield.set_camera()
-		elif event.button_index==MOUSE_BUTTON_WHEEL_DOWN and event.pressed:battlefield.zoom=minf(42,battlefield.zoom+2);battlefield.set_camera()
-		elif event.button_index==MOUSE_BUTTON_RIGHT and event.pressed:
-			command_at(event.position,pending_order=="attack")
-			refresh()
-		elif event.button_index==MOUSE_BUTTON_LEFT:
-			if event.pressed:
-				if pending_order=="attack":
-					dragging=false;command_at(event.position,true);refresh();get_viewport().set_input_as_handled();return
-				if battlefield.headquarters_hit(event.position):open_headquarters();get_viewport().set_input_as_handled();return
-				if event.double_click and select_same_type(event.position):get_viewport().set_input_as_handled();return
-				dragging=true;drag_start=event.position;drag_now=event.position
-			elif dragging:
-				dragging=false
-				if drag_start.distance_to(event.position)<10:select_at(event.position,event.shift_pressed)
+					select_all()
 				else:
-					var rect:=Rect2(drag_start,event.position-drag_start).abs()
-					if not event.shift_pressed:selected_slots.clear()
-					for u in units:
-						if rect.has_point(battlefield.screen_pos(u.pos,1)) and not selected_slots.has(u.slot):selected_slots.append(u.slot)
-					if not selected_slots.is_empty():selected=selected_slots[0]
-					refresh()
-				queue_redraw()
-	if event is InputEventMouseMotion and dragging:drag_now=event.position;queue_redraw()
-func _draw() -> void:
-	draw_rect(Rect2(0,0,1280,800),Color("0d1b2a"))
-	draw_line(Vector2(32,127),Vector2(1247,127),Color("415a77"),1)
-	if dragging and drag_start.distance_to(drag_now)>10:
-		var rect:=Rect2(drag_start,drag_now-drag_start).abs()
-		draw_rect(rect,Color(.2,.8,.4,.15));draw_rect(rect,Color("52b788"),false,2.0)
-func label_at(parent:Control, value:String, pos:Vector2, size:int, color:Color) -> Label:
-	var l:=Label.new();l.text=value;l.position=pos;l.add_theme_font_override("font",FONT);l.add_theme_font_size_override("font_size",maxi(12,size));l.add_theme_color_override("font_color",color);l.add_theme_color_override("font_outline_color",Color("14213d"));l.add_theme_constant_override("outline_size",3);l.mouse_filter=Control.MOUSE_FILTER_IGNORE;parent.add_child(l);return l
-func style(color:Color, border:Color=Color("3d5a80"), radius:int=10) -> StyleBoxFlat:
-	var s:=StyleBoxFlat.new();s.bg_color=color;s.border_color=border;s.set_border_width_all(2);s.set_corner_radius_all(radius);s.content_margin_left=12;s.content_margin_right=12;s.shadow_color=Color(0,0,0,.25);s.shadow_size=3;s.shadow_offset=Vector2(0,2);return s
-func button_at(parent:Control, value:String, rect:Rect2, callback:Callable, accent:bool=false, font_size:int=16) -> Button:
-	var b:=preload("res://scripts/tooltip_button.gd").new();b.focus_mode=Control.FOCUS_NONE;b.clip_text=true
-	b.add_theme_font_override("font",FONT);b.add_theme_font_size_override("font_size",font_size)
-	b.add_theme_color_override("font_color",Color("14213d") if accent else Color("f8f9fa"))
-	b.add_theme_color_override("font_disabled_color",Color("6c757d"))
-	b.add_theme_stylebox_override("normal",style(Color("ffb703") if accent else Color("1d3557"),Color("fb8500") if accent else Color("457b9d"),10))
-	b.add_theme_stylebox_override("hover",style(Color("ffd166") if accent else Color("2a4a75"),Color("ffb703") if accent else Color("64b5f6"),10))
-	b.add_theme_stylebox_override("pressed",style(Color("f77f00") if accent else Color("132438"),Color("d62828") if accent else Color("1d3557"),10))
-	b.add_theme_stylebox_override("disabled",style(Color("162231"),Color("253548"),10))
-	b.add_theme_color_override("font_outline_color",Color("ffffff") if accent else Color("0b131f"));b.add_theme_constant_override("outline_size",0 if accent else 2);b.pressed.connect(callback)
-	if rect.size.y<=42:
-		for state_name in ["normal","hover","pressed","disabled"]:
-			var skin:StyleBoxFlat=b.get_theme_stylebox(state_name)
-			skin.shadow_size=1;skin.shadow_offset=Vector2(0,1)
-	# Measure only after the final font, styles and inherited theme are applied.
-	b.text=value;parent.add_child(b);b.position=rect.position;b.size=rect.size
-	b.set_meta("layout_rect",rect)
-	return b
-func panel_at(parent:Control, rect:Rect2) -> Panel:
-	var p:=Panel.new();p.position=rect.position;p.size=rect.size;p.add_theme_stylebox_override("panel",style(Color("14213de8"),Color("457b9d"),12));parent.add_child(p);return p
-func stone_panel(rect:Rect2) -> Panel:
-	var p:=Panel.new();p.position=rect.position;p.size=rect.size;p.add_theme_stylebox_override("panel",style(Color("172c39fa"),Color("ad9870"),6));ui.add_child(p)
-	var frame:=NinePatchRect.new();frame.texture=HUD_FRAME;frame.size=rect.size*12;frame.scale=Vector2.ONE/12;frame.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	frame.patch_margin_left=120;frame.patch_margin_top=120;frame.patch_margin_right=120;frame.patch_margin_bottom=120;frame.modulate=Color(1.05,1.1,1.05,.78);p.add_child(frame)
-	return p
-func portrait_for(id:int) -> AtlasTexture:
-	return battlefield.portrait_texture(id)
-func focus_squad_icon(index:int) -> void:
-	if index>=selected_slots.size():return
-	selected=selected_slots[index];selected_slots=[selected];refresh()
-func build_ui() -> void:
-	var layer:=CanvasLayer.new();add_child(layer);ui=Control.new();ui.mouse_filter=Control.MOUSE_FILTER_IGNORE;layer.add_child(ui)
-	var theme:=Theme.new();theme.default_font=FONT;theme.default_font_size=16;ui.theme=theme
-	var names:=Control.new();names.name="Nameplates";names.mouse_filter=Control.MOUSE_FILTER_IGNORE;ui.add_child(names)
-	var top:=ColorRect.new();top.size=Vector2(1280,32);top.color=Color("14213d");top.mouse_filter=Control.MOUSE_FILTER_IGNORE;ui.add_child(top)
-	label_at(ui,"삼국지 · 난세의 수호자",Vector2(15,6),16,Color("ffd166"))
-	speed_button=button_at(ui,"속도 ×1",Rect2(235,2,86,28),func():speed=2 if speed==1 else 1;refresh(),false,14)
-	summary=label_at(ui,"",Vector2(335,7),14,Color("e0e1dd"))
-	var round_panel:=panel_at(ui,Rect2(1080,42,190,68));round_panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
-	round_info=label_at(round_panel,"",Vector2(9,6),12,Color("ffd166"))
-	var notice_bg:=ColorRect.new();notice_bg.position=Vector2(0,610);notice_bg.size=Vector2(1280,22);notice_bg.color=Color(.08,.13,.2,.88);notice_bg.mouse_filter=Control.MOUSE_FILTER_IGNORE;ui.add_child(notice_bg)
-	tooltip=label_at(ui,"",Vector2(14,613),12,Color("fff3b0"))
-	var map_frame:=stone_panel(Rect2(0,632,240,168))
-	minimap=Minimap.new();minimap.game=self;minimap.position=Vector2(12,10);minimap.size=Vector2(216,148);map_frame.add_child(minimap)
-	var face_panel:=stone_panel(Rect2(240,632,168,168))
-	portrait_name=label_at(face_panel,"장수 선택",Vector2(10,116),14,Color("f3f6f2"))
-	portrait=TextureRect.new();portrait.position=Vector2(10,10);portrait.size=Vector2(144,100);portrait.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;portrait.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED;portrait.mouse_filter=Control.MOUSE_FILTER_IGNORE;face_panel.add_child(portrait)
-	sell_button=button_at(face_panel,"판매",Rect2(76,122,82,34),sell_selected,false,11);sell_button.add_theme_font_size_override("font_size",11)
-	var info_panel:=stone_panel(Rect2(408,632,560,168))
-	detail=label_at(info_panel,"",Vector2(12,10),13,Color("f3f6f2"));detail.size=Vector2(536,112);detail.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART;detail.clip_text=true
-	for i in range(18):
-		var icon:=button_at(info_panel,"",Rect2(12+(i%9)*46,48+(i/9)*50,42,44),func():focus_squad_icon(i),false,12)
-		var image:=TextureRect.new();image.position=Vector2(2,2);image.size=Vector2(38,40);image.expand_mode=TextureRect.EXPAND_IGNORE_SIZE;image.stretch_mode=TextureRect.STRETCH_KEEP_ASPECT_CENTERED;image.mouse_filter=Control.MOUSE_FILTER_IGNORE;icon.add_child(image)
-		icon.hide();squad_icons.append(icon)
-	summon_button=button_at(info_panel,"소환 · 35금",Rect2(444,126,104,30),summon,true,12)
-	wave_button=button_at(ui,"전투 시작 [N]",Rect2(1090,2,180,28),start_wave,true,12)
-	selection_recipes=SelectionRecipes.new();selection_recipes.game=self;ui.add_child(selection_recipes)
-	codex=RecipeBook.new();codex.game=self;ui.add_child(codex);codex.hide()
-	headquarters=Headquarters.new();headquarters.game=self;ui.add_child(headquarters);headquarters.hide()
-	overlay=panel_at(ui,Rect2(280,225,720,365))
-	overlay_title=label_at(overlay,"난세의 수호자 · 청하성 방어전",Vector2(34,22),34,Color("edcf92"))
-	overlay_body=label_at(overlay,Campaign.PROLOGUE+"\n\n[Space] 장수 소환 → [M] 조합표 · 드래그 선택 · 우클릭 이동 · [A]+좌클릭 공격 이동\nTab 도감 · U 본영 업그레이드 · Del 판매 · H 사수 · K 소리 켜기/끄기\n6장 30진 · 5진마다 적장 출현 · 성문 내구도 30",Vector2(36,78),15,Color("c7d3c8"))
-	overlay_button=button_at(overlay,"출전 · 방어선 준비",Rect2(35,282,650,56),reset_game,true)
-	story_panel=panel_at(ui,Rect2(330,48,620,150));story_panel.mouse_filter=Control.MOUSE_FILTER_IGNORE;story_panel.add_theme_stylebox_override("panel",style(Color(.06,.09,.15,.92),Color("edcf92"),12))
-	story_title=label_at(story_panel,"",Vector2(20,12),22,Color("edcf92"))
-	story_body=label_at(story_panel,"",Vector2(20,50),14,Color("e6ecef"));story_body.size=Vector2(580,90);story_body.autowrap_mode=TextServer.AUTOWRAP_WORD_SMART
-	story_panel.hide()
-func refresh() -> void:
-	if not summary:return
-	if headquarters.visible:headquarters.refresh()
-	var odds:=R.summon_odds(luck_level)
-	summon_button.tooltip_text="흔함 %.1f%% · 안흔함 %.1f%% · 희귀 %.1f%%\n업그레이드 [U]에서 소환 확률 강화"%[odds[0]/100.0,odds[1]/100.0,odds[2]/100.0]
-	var mob_count:int=enemies.size()+spawn_left
-	summary.text="💰 %d 금   🏰 성문 %d / 30   👥 병력 %d / 36   👾 몬스터: %d마리   🚩 제 %02d진 / 30"%[gold,maxi(0,lives),units.size(),mob_count,wave]
-	if mob_count>=45:
-		summary.add_theme_color_override("font_color",Color("ff4d6d"))
-	else:
-		summary.add_theme_color_override("font_color",Color("e0e1dd"))
-	round_info.text="🚩 제 %02d진 / 30   %s\n⏱️ 준비: %s\n💀 처치 %d · 🏆 최고 %d진"%[
-		wave,
-		("적장 %s!"%Campaign.chapter(wave).boss) if wave>0 and wave%5==0 else (Campaign.chapter(wave).enemy+" 진격") if state=="battle" else "전투 대기",
-		("%d초"%int(ceil(break_time))) if break_time>0 else ("진격 중 (%d마리)"%mob_count),
-		kills,best
-	]
-	speed_button.text="속도 ×%d"%speed
-	wave_button.text="전투 중 · 남은 적 %d"%mob_count if state=="battle" else "다음 진격 [N] · %d초"%int(ceil(break_time)) if break_time>0 else "진격 시작 [N]"
-	wave_button.disabled=state!="build" or paused
-	summon_button.disabled=gold<35 or empty_slot()<0 or paused or state not in ["build","battle"]
-	selected_slots=selected_slots.filter(func(slot):return unit_at(slot)>=0)
-	var idx:=unit_at(selected)
-	if idx>=0:
-		var u:Dictionary=units[idx];var h:Dictionary=R.data(u.id);var stats:=R.stats(u,upgrade)
-		var bonus_dmg:int=int(stats.damage-h.damage)
-		detail.text="[%s] %s · %s / %s\n명령: %s · 공격 %d (+%d)\n사거리 %d · %.2f초 / %s"%[
-			R.FACTIONS[h.faction],h.name,R.RANKS[u.rank],h.role,
-			{"guard":"경계","move":"이동","attack":"집중 공격","attack_move":"공격 이동","hold":"위치 사수"}.get(u.order,"경계"),
-			int(stats.damage),bonus_dmg,int(48 if stats.kind in ["melee","cleave","stun"] else stats.range),stats.rate,h.skill
-		]
-		detail.add_theme_color_override("font_color",R.RANK_COLORS[u.rank])
-	else:
-		detail.text=""
-	sell_button.disabled=idx<0 or not selected_slots.has(selected) or paused or codex_open or state not in ["build","battle"]
-	sell_button.text="판매 +%d"%unit_sale_value(units[idx]) if idx>=0 else "선택 후 판매"
-	sell_button.tooltip_text="대표 선택 장수 1명 · 실제 투입 금화의 70% 환급 [Delete]"
-	portrait.visible=idx>=0
-	portrait_name.text=R.RANKS[units[idx].rank]+"\n"+R.data(units[idx].id).name if idx>=0 else "장수 선택"
-	portrait_name.add_theme_color_override("font_color",R.RANK_COLORS[units[idx].rank] if idx>=0 else Color("f3f6f2"))
-	if idx>=0:portrait.texture=portrait_for(units[idx].id)
-	for i in range(squad_icons.size()):
-		squad_icons[i].visible=selected_slots.size()>1 and i<selected_slots.size()
-		if squad_icons[i].visible:
-			var unit_index:=unit_at(selected_slots[i])
-			if unit_index>=0:
-				var member:Dictionary=units[unit_index]
-				squad_icons[i].get_child(0).texture=portrait_for(member.id)
-				squad_icons[i].tooltip_text="%s · %s"%[R.data(member.id).name,R.RANKS[member.rank]]
-	if selected_slots.size()>1:detail.text="선택 %d명 · 더블클릭: 같은 장수 선택"%selected_slots.size();detail.add_theme_color_override("font_color",Color("f3f6f2"))
-	elif idx<0:
-		detail.add_theme_color_override("font_color",Color("f3f6f2"))
-		detail.text="Space 소환 · M 조합표\n좌클릭 선택 · 우클릭 이동\nU 업그레이드 · N 진격 · Tab 도감\nA+좌클릭 공격 이동 · H 사수"
-	selection_recipes.refresh()
-	tooltip.text="공격 명령 [A] · 좌클릭: 집중 공격/공격 이동 · Esc: 취소" if pending_order=="attack" else notice if notice_time>0 else "Space 소환 · M 조합표 · U 업그레이드 · 좌클릭 선택 · 우클릭 이동"
+					begin_attack_order()
+			KEY_ESCAPE:
+				if pending_order != "":
+					cancel_order()
+				else:
+					selection.clear()
+					selected = -1
+		return
+	if paused:
+		return
+	if event is InputEventMouseButton:
+		var p := to_field(event.position)
+		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed and in_field(event.position):
+			cancel_order()
+			command_at(p)
+		elif event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed and in_field(event.position):
+				if pending_order == "attack":
+					cancel_order()
+					command_at(p, true)
+					return
+				dragging = true
+				drag_start = p
+				drag_now = p
+			elif not event.pressed and dragging:
+				dragging = false
+				if drag_start.distance_to(p) < 10:
+					var now := Time.get_ticks_msec() / 1000.0
+					var u := unit_at(p)
+					var dbl: bool = event.double_click or (not u.is_empty() and u.uid == last_click_uid and now - last_click_time < 0.35)
+					last_click_time = now
+					last_click_uid = u.uid if not u.is_empty() else -1
+					if u.is_empty() and touch_mode and not selection.is_empty():
+						command_at(p)
+					else:
+						select_at(p, event.shift_pressed, dbl)
+				else:
+					box_select(Rect2(drag_start, p - drag_start).abs(), event.shift_pressed)
+	elif event is InputEventMouseMotion and dragging:
+		drag_now = to_field(event.position)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		dragging = false

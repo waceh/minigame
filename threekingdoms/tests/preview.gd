@@ -1,28 +1,72 @@
 extends SceneTree
-var ticks:=0
+# 화면별 스크린샷: godot --path threekingdoms --script tests/preview.gd -- <출력 폴더>
 var game
-func _initialize() -> void:call_deferred("prepare")
+var ticks := 0
+var out := "/tmp"
+var shots := []
+func _initialize() -> void:
+	var args := OS.get_cmdline_user_args()
+	if args.size() > 0:
+		out = args[0]
+	call_deferred("prepare")
 func prepare() -> void:
-	game=load("res://main.tscn").instantiate();game.persist=false;root.add_child(game);game.reset_game();game.rng.seed=245
-	var ids:=[24,25,26,30,31,32,36,37,38,16,17,2,4,19,20,21,22,23,0,1,3,18,6,7,9,10,11,15,5,8]
+	game = load("res://main.tscn").instantiate()
+	game.persist = false
+	root.add_child(game)
+	game.rng.seed = 11
+	game.save.found = [24, 25, 26, 30, 31, 32, 36, 37, 38, 2, 4, 16, 17, 0, 1, 9, 201]
+func snap(name: String) -> void:
+	root.get_texture().get_image().save_png(out + "/" + name + ".png")
+func setup_battle() -> void:
+	game.new_game(1)
+	game.gold = 340
+	game.jade = 5
+	var ids := [24, 24, 26, 30, 31, 37, 38, 16, 17, 2, 4, 19, 0, 1, 9, 300, 15, 11, 7, 203]
 	for i in range(ids.size()):
-		var u:Dictionary=game.make_unit(ids[i],0,i);u.pos=Vector2(170+(i%6)*115+sin(i)*12,290+(i/6)*76+cos(i)*9);u.target=u.pos;game.units.append(u)
-	game.selected=27;game.selected_slots=[27,28,29];game.gold=265;game.wave=14;game.start_wave();game.spawn_left=20
-	for i in range(20):
-		game.spawn_enemy();game.enemies[-1].distance=i*115.0
-	game.spawn_left=5;game.set_process(false);game.refresh();game.queue_redraw()
-func _process(_dt:float) -> bool:
-	ticks+=1
-	if ticks==25:
-		game.paused=false;game.refresh()
-		root.get_texture().get_image().save_png("/private/tmp/threekingdoms-preview.png")
-		game.open_book();game.codex.search.text="사마의";game.codex.rebuild()
-	if ticks==50:
-		root.get_texture().get_image().save_png("/private/tmp/threekingdoms-book.png")
-		game.close_modals();game.paused=false;game.open_headquarters()
-	if ticks==75:
-		root.get_texture().get_image().save_png("/private/tmp/threekingdoms-headquarters.png")
-		game.close_modals();game.state="title";game.overlay.show()
-	if ticks==100:
-		root.get_texture().get_image().save_png("/private/tmp/threekingdoms-title.png");quit()
+		var p := Vector2(230 + (i % 10) * 82, 200 + (i / 10) * 140)
+		game.add_unit(ids[i], p, p)
+	game.hud.cards.clear()
+	game.hud.toasts.clear()
+	game.hud.banners.clear()
+	for i in range(14):
+		game.begin_wave()
+	game.hud.banners.clear()
+	for i in range(40):
+		game.step(0.05)
+	game.spawn_left = 0
+	for i in range(30):
+		var e: Dictionary = game.spawn_enemy("grunt", 0)
+		e.d = 144 + i * 70.0
+	game.step(0.1)
+	game.select_only(game.units[1].uid)
+	game.set_process(false)
+func _process(_dt: float) -> bool:
+	ticks += 1
+	match ticks:
+		10: snap("01_title")
+		12: game.hud.title_page = "help"
+		20: snap("02_help")
+		22: game.hud.title_page = "book"; game.hud.book_rank = 1; game.hud.book_id = 2
+		30: snap("03_book")
+		32: game.hud.title_page = "main"; setup_battle()
+		40: snap("04_battle")
+		42: game.selection.clear(); game.selected = -1
+		50: snap("05_noselect")
+		52: game.hud.window = "train"
+		60: snap("06_train")
+		62: game.hud.window = "gamble"
+		70: snap("07_gamble")
+		72: game.hud.window = "challenge"
+		80: snap("08_challenge")
+		82: game.hud.window = "mission"
+		90: snap("09_mission")
+		92: game.hud.window = "book"; game.hud.book_rank = 2; game.hud.book_id = 0
+		100: snap("10_book_play")
+		102: game.hud.window = ""; game.hud.unit_banner(9, "조합"); game.hud.unit_banner(202, "조합"); game.hud.toast("미션 완료 · 첫 조합  +30금", Color("8cffc0")); game.hud.chapter_banner(2); game.select_all()
+		112: snap("11_banners")
+		116: game.paused = true; game.hud.banners.clear()
+		118: snap("12_pause")
+		120: game.paused = false; game.set_process(true); game.end_game(true)
+		200: snap("13_result")
+		201: quit()
 	return false

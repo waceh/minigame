@@ -26,3 +26,6 @@ soccer/.godot/
 # Godot Three Kingdoms editor cache
 threekingdoms/.godot/
 /temp/
+
+# Python
+__pycache__/

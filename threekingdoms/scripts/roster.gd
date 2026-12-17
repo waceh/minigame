@@ -146,9 +146,19 @@ static func data(id:int) -> Dictionary:
 	return DATA[id]
 static func stats(unit:Dictionary, upgrade:int) -> Dictionary:
 	var base:Dictionary=data(unit.id)
-	return {"damage":base.damage*(1.0+upgrade*.12),"range":base.range,"rate":base.rate,"kind":base.kind}
+	return {"damage":base.damage*(1.0+upgrade*.1),"range":base.range,"rate":base.rate,"kind":base.kind}
+static func upgrade_track(id:int) -> int:
+	return clampi(data(id).rank/2,0,2)
+static func skill_name(id:int) -> String:
+	return String(data(id).skill).split(" · ")[0]
+static func skill_desc(id:int) -> String:
+	var parts:=String(data(id).skill).split(" · ")
+	return parts[1] if parts.size()>1 else ""
+static func is_melee(id:int) -> bool:
+	return data(id).kind in ["melee","cleave","stun"]
+const SUMMON_COST := 20
 static func material_cost(id:int) -> int:
-	if data(id).rank==0:return 35
+	if data(id).rank==0:return SUMMON_COST
 	var cost:=0
 	for material in recipe_for(id).materials:cost+=material_cost(material[0])*material[1]
 	return cost

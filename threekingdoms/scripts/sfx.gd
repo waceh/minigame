@@ -21,14 +21,37 @@ func _ready():
 	music_player.volume_db = -14
 	add_child(music_player)
 	sounds["summon"] = make([[392, 0.08, "tri", 0.22, 0], [587, 0.14, "tri", 0.22, 0, 0.07]])
+	# 등급이 오를수록 더 높고 화려한 소환음
+	var summon_roots := [392.0, 440.0, 523.0, 587.0, 659.0, 784.0]
+	for r in range(6):
+		var f: float = summon_roots[r]
+		var notes := [[f, 0.08, "tri", 0.22, 0], [f * 1.5, 0.14, "tri", 0.22, 0, 0.07]]
+		if r >= 1:
+			notes.append([f * 2.0, 0.18, "tri", 0.2, 0, 0.15])
+		if r >= 2:
+			notes.append([f * 3.0, 0.3, "sq", 0.08, 0, 0.24])
+		if r >= 3:
+			notes.append([f * 2.5, 0.4, "tri", 0.18, 0, 0.34])
+			notes.append([f * 4.0, 0.5, "sin", 0.14, 0, 0.44])
+		sounds["summon%d" % r] = make(notes)
 	sounds["merge"] = make([[523, 0.1, "tri", 0.25, 0], [784, 0.1, "tri", 0.25, 0, 0.08], [1046, 0.25, "tri", 0.25, 0, 0.16]])
+	sounds["legend"] = make([[523, 0.12, "tri", 0.25, 0], [659, 0.12, "tri", 0.25, 0, 0.1], [784, 0.12, "tri", 0.25, 0, 0.2], [1046, 0.5, "tri", 0.25, 0, 0.3], [1568, 0.6, "sin", 0.12, 0, 0.36]], [[0.5, 0.05, 0.9]])
 	sounds["horn"] = make([[147, 0.7, "saw", 0.18, 8], [220, 0.7, "saw", 0.12, 8]])
 	sounds["hit"] = make_noise(0.05, 0.12, 0.4)
+	sounds["pop"] = make([[300, 0.06, "sq", 0.08, -180]], [[0.05, 0.1, 0.5]])
+	sounds["zap"] = make([[1200, 0.12, "saw", 0.12, -900]], [[0.12, 0.12, 0.9]])
+	sounds["skill"] = make([[392, 0.08, "sq", 0.12, 200], [784, 0.2, "tri", 0.2, 300, 0.06]], [[0.2, 0.08, 0.7]])
 	sounds["gate"] = make([[90, 0.2, "sq", 0.2, -30]], [[0.15, 0.3, 0.5]])
-	sounds["boss"] = make([[110, 0.5, "saw", 0.2, -20], [116, 0.5, "saw", 0.15, -20]])
+	sounds["boss"] = make([[110, 0.5, "saw", 0.2, -20], [116, 0.5, "saw", 0.15, -20], [82, 0.8, "sq", 0.12, -10, 0.4]])
+	sounds["alarm"] = make([[880, 0.1, "sq", 0.1, 0], [660, 0.1, "sq", 0.1, 0, 0.12]])
 	sounds["fanfare"] = make([[523, 0.15, "tri", 0.3, 0], [659, 0.15, "tri", 0.3, 0, 0.14], [784, 0.15, "tri", 0.3, 0, 0.28], [1046, 0.6, "tri", 0.3, 0, 0.42]])
+	sounds["mission"] = make([[784, 0.08, "sq", 0.1, 0], [988, 0.08, "sq", 0.1, 0, 0.08], [1318, 0.2, "sq", 0.1, 0, 0.16]])
+	sounds["upgrade"] = make([[440, 0.08, "tri", 0.22, 200], [660, 0.16, "tri", 0.22, 300, 0.08]])
 	sounds["lose"] = make([[392, 0.3, "tri", 0.3, -60], [294, 0.6, "tri", 0.3, -60, 0.3]])
 	sounds["coin"] = make([[1318, 0.05, "sq", 0.1, 0], [1760, 0.1, "sq", 0.1, 0, 0.05]])
+	sounds["deny"] = make([[180, 0.12, "sq", 0.12, -40]])
+	sounds["click"] = make([[1200, 0.025, "sq", 0.06, 0]])
+	sounds["select"] = make([[880, 0.04, "tri", 0.14, 200]])
 
 func osc(kind: String, phase: float) -> float:
 	match kind:
@@ -96,6 +119,7 @@ func build_track(name: String) -> AudioStreamWAV:
 	var specs := {
 		"title": {"bpm": 80, "root": 57, "prog": [0, 3, 5, 3], "scale": [0, 2, 5, 7, 9], "drums": false},
 		"battle": {"bpm": 112, "root": 55, "prog": [0, 3, 5, 7], "scale": [0, 2, 5, 7, 9], "drums": true},
+		"victory": {"bpm": 96, "root": 60, "prog": [0, 5, 7, 0], "scale": [0, 4, 7, 9, 12], "drums": true},
 	}
 	var sp: Dictionary = specs[name]
 	var step: float = 60.0 / sp.bpm / 2.0
