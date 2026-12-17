@@ -5,68 +5,73 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
     <meta name="theme-color" content="#0b0818">
     <title>등불지기: 잿빛 안개</title>
-    <link rel="stylesheet" href="css/survival.css?v=2.0.0">
+    <link rel="preload" href="css/fonts/galmuri/Galmuri11-Bold.woff2" as="font" type="font/woff2" crossorigin>
+    <link rel="stylesheet" href="css/survival.css?v=3.0.1">
 </head>
 <body>
-    <canvas id="game" aria-label="등불지기 게임 화면"></canvas>
+    <canvas id="game" aria-label="등불지기 게임 화면" tabindex="-1"></canvas>
 
     <!-- 표지 -->
     <section id="title" class="screen show" aria-label="표지">
         <div class="title-wrap">
             <p class="kicker">A LANTERN KEEPER'S TALE</p>
-            <h1 class="logo">등불지기<span>잿빛 안개</span></h1>
-            <p class="tagline">안개에 삼켜진 세상, 마지막 불씨를 지켜라</p>
-            <nav class="menu">
-                <button data-go="story" class="primary">이야기 모드</button>
-                <button data-go="endless" id="endlessBtn">무한 모드</button>
-                <button data-go="shop">등불 상점</button>
-                <button data-go="codex">도감</button>
-                <button data-go="achievements">업적</button>
-                <button data-go="settings">설정</button>
-                <a href="index.html" class="ghost">게임 목록</a>
+            <h1 class="logo"><span class="logo-main">등불지기</span><span class="logo-sub">잿 빛 안 개</span></h1>
+            <nav class="menu" id="titleMenu">
+                <button data-go="story" class="btn gold big-menu">이야기 모드</button>
+                <button data-go="endless" id="endlessBtn" class="btn">무한 모드</button>
+                <div class="menu-grid">
+                    <button data-go="shop" class="btn">상점</button>
+                    <button data-go="codex" class="btn">도감</button>
+                    <button data-go="achievements" class="btn">업적</button>
+                    <button data-go="settings" class="btn">설정</button>
+                </div>
             </nav>
-            <p class="gold-line">보유 금화 <b id="titleGold">0</b></p>
+            <p class="gold-line"><canvas data-icon="coinS"></canvas><b id="titleGold">0</b></p>
         </div>
-        <p class="hint">WASD/방향키 이동 · 공격은 자동 · Esc 일시정지 · 모바일은 화면을 드래그</p>
+        <a href="index.html" class="btn ghost small home-link">◀ 게임 목록</a>
+        <p class="hint"><span class="for-key">WASD·방향키 이동 · 공격은 자동 · Esc 일시정지</span><span class="for-touch">화면을 끌어서 이동 · 공격은 자동</span></p>
+        <p class="ver">v3.0.1</p>
     </section>
 
     <!-- 출정 준비 -->
-    <section id="select" class="screen panel" aria-label="출정 준비">
-        <header class="panel-head"><button class="back" data-go="title">←</button><h2 id="selectTitle">출정 준비</h2></header>
+    <section id="select" class="screen panel-screen" aria-label="출정 준비">
+        <header class="head"><button class="btn back" data-go="title" aria-label="뒤로">◀</button><h2 id="selectTitle">출정 준비</h2></header>
         <div class="select-body">
-            <div>
-                <h3>등불지기 선택</h3>
-                <div id="charList" class="char-list"></div>
+            <div class="box">
+                <h3>등불지기</h3>
+                <div id="heroList" class="hero-list"></div>
             </div>
-            <div>
-                <div id="stageBox">
-                    <h3>장 선택</h3>
+            <div class="side">
+                <div class="box hero-info" id="heroInfo"></div>
+                <div class="box" id="stageBox">
+                    <h3>장</h3>
                     <div id="stageList" class="stage-list"></div>
                 </div>
-                <h3>난이도</h3>
-                <div class="diff-row" id="diffRow">
-                    <button data-diff="easy">쉬움</button>
-                    <button data-diff="normal">보통</button>
-                    <button data-diff="hard">어려움</button>
+                <div class="box">
+                    <h3>난이도</h3>
+                    <div class="diff-row" id="diffRow">
+                        <button class="btn" data-diff="easy">쉬움</button>
+                        <button class="btn" data-diff="normal">보통</button>
+                        <button class="btn" data-diff="hard">어려움</button>
+                    </div>
+                    <p class="diff-note" id="diffNote"></p>
                 </div>
-                <div id="charInfo" class="char-info"></div>
-                <button id="startBtn" class="primary big">출발</button>
+                <button id="startBtn" class="btn gold big">출발!</button>
             </div>
         </div>
     </section>
 
     <!-- 대화 -->
     <section id="dialog" class="screen" aria-label="이야기">
-        <div class="dialog-scene" id="dialogScene"></div>
-        <div class="dialog-box">
-            <canvas id="portrait" width="120" height="120"></canvas>
+        <div class="dialog-box box">
+            <canvas id="portrait" class="portrait" width="40" height="40"></canvas>
             <div class="dialog-text">
                 <b id="dialogWho"></b>
                 <p id="dialogLine"></p>
             </div>
             <div class="dialog-actions">
-                <button id="dialogSkip" class="ghost small">건너뛰기</button>
-                <button id="dialogNext" class="primary small">다음 ▶</button>
+                <button id="dialogSkip" class="btn small ghost">건너뛰기</button>
+                <button id="dialogNext" class="btn small gold">다음 ▶</button>
             </div>
         </div>
     </section>
@@ -74,22 +79,24 @@
     <!-- 레벨업 -->
     <section id="levelup" class="screen modal" aria-label="레벨 업">
         <div class="modal-card wide">
-            <h2>레벨 업!</h2>
-            <p class="sub" id="levelupSub">강화를 하나 고르세요 (1~4)</p>
+            <h2 class="flash-title">LEVEL UP!</h2>
+            <div class="owned" id="levelOwned"></div>
             <div id="choices" class="choices"></div>
             <div class="row">
-                <button id="rerollBtn" class="ghost small">새로고침 <span id="rerollN"></span></button>
-                <button id="skipBtn" class="ghost small">건너뛰기 <span id="skipN"></span></button>
+                <button id="rerollBtn" class="btn small">새로고침 <span id="rerollN"></span></button>
+                <button id="skipBtn" class="btn small">건너뛰기 <span id="skipN"></span></button>
+                <button id="banishBtn" class="btn small">봉인 <span id="banishN"></span></button>
             </div>
+            <p class="sub keys">1~4 고르기 · R 새로고침 · 봉인을 누르고 카드를 고르면 이번 판에서 빠집니다</p>
         </div>
     </section>
 
     <!-- 보물상자 -->
     <section id="chest" class="screen modal" aria-label="보물상자">
-        <div class="modal-card">
-            <h2 id="chestTitle">보물상자</h2>
+        <div class="modal-card chest-card">
+            <canvas id="chestStage" class="chest-stage" width="200" height="120"></canvas>
             <div id="chestItems" class="chest-items"></div>
-            <button id="chestOk" class="primary">확인</button>
+            <button id="chestOk" class="btn gold">확인</button>
         </div>
     </section>
 
@@ -97,74 +104,79 @@
     <section id="pause" class="screen modal" aria-label="일시정지">
         <div class="modal-card wide">
             <h2>일시정지</h2>
+            <div id="pauseBuild" class="pause-build"></div>
             <div id="pauseStats" class="pause-stats"></div>
             <div class="row">
-                <button id="resumeBtn" class="primary">계속하기</button>
-                <button data-go="settings" data-from="pause">설정</button>
-                <button id="quitBtn" class="ghost">포기하고 나가기</button>
+                <button id="resumeBtn" class="btn gold">계속하기</button>
+                <button class="btn" data-go="settings" data-from="pause">설정</button>
+                <button id="quitBtn" class="btn ghost">포기하고 나가기</button>
             </div>
         </div>
     </section>
 
     <!-- 결과 -->
-    <section id="result" class="screen panel" aria-label="결과">
-        <div class="result-card">
+    <section id="result" class="screen panel-screen" aria-label="결과">
+        <div class="result-card box">
             <h2 id="resultTitle"></h2>
             <p id="resultSub" class="sub"></p>
             <div id="resultStats" class="result-stats"></div>
             <h3>무기별 피해</h3>
             <div id="damageTable" class="damage-table"></div>
+            <div id="resultNews" class="result-news"></div>
             <div class="row">
-                <button id="retryBtn" class="primary">다시 도전</button>
-                <button id="nextBtn" class="primary">다음 장으로</button>
-                <button data-go="title">표지로</button>
+                <button id="nextBtn" class="btn gold">다음 장으로</button>
+                <button id="retryBtn" class="btn">다시 도전</button>
+                <button id="toSelectBtn" class="btn">출정 준비</button>
+                <button class="btn ghost" data-go="title">표지로</button>
             </div>
         </div>
     </section>
 
     <!-- 상점 -->
-    <section id="shop" class="screen panel" aria-label="등불 상점">
-        <header class="panel-head"><button class="back" data-go="title">←</button><h2>등불 상점</h2><span class="gold-chip">● <b id="shopGold">0</b></span></header>
-        <p class="sub">모은 금화로 영구 강화를 구입합니다. 모든 등불지기에게 적용됩니다.</p>
+    <section id="shop" class="screen panel-screen" aria-label="등불 상점">
+        <header class="head"><button class="btn back" data-go="title" aria-label="뒤로">◀</button><h2>등불 상점</h2><span class="gold-chip"><canvas data-icon="coinS"></canvas><b id="shopGold">0</b></span></header>
+        <p class="sub">모은 금화로 영구 강화를 삽니다. 모든 등불지기에게 적용됩니다.</p>
         <div id="shopList" class="shop-list"></div>
-        <button id="refundBtn" class="ghost small">강화 초기화 (금화 환불)</button>
+        <button id="refundBtn" class="btn small ghost">강화 초기화 (금화 돌려받기)</button>
     </section>
 
     <!-- 도감 -->
-    <section id="codex" class="screen panel" aria-label="도감">
-        <header class="panel-head"><button class="back" data-go="title">←</button><h2>도감</h2></header>
+    <section id="codex" class="screen panel-screen" aria-label="도감">
+        <header class="head"><button class="btn back" data-go="title" aria-label="뒤로">◀</button><h2>도감</h2></header>
         <div class="tabs" id="codexTabs">
-            <button data-tab="weapons" class="active">무기</button>
-            <button data-tab="evos">진화</button>
-            <button data-tab="passives">장신구</button>
-            <button data-tab="enemies">적</button>
+            <button class="btn" data-tab="weapons">무기</button>
+            <button class="btn" data-tab="evos">진화</button>
+            <button class="btn" data-tab="passives">장신구</button>
+            <button class="btn" data-tab="enemies">적</button>
+            <button class="btn" data-tab="heroes">등불지기</button>
         </div>
         <div id="codexList" class="codex-list"></div>
     </section>
 
     <!-- 업적 -->
-    <section id="achievements" class="screen panel" aria-label="업적">
-        <header class="panel-head"><button class="back" data-go="title">←</button><h2>업적</h2></header>
+    <section id="achievements" class="screen panel-screen" aria-label="업적">
+        <header class="head"><button class="btn back" data-go="title" aria-label="뒤로">◀</button><h2>업적</h2><span class="gold-chip" id="achCount"></span></header>
         <div id="achList" class="ach-list"></div>
-        <div id="recordList" class="record-list"></div>
+        <div id="recordList" class="record-list box"></div>
     </section>
 
     <!-- 설정 -->
-    <section id="settings" class="screen panel" aria-label="설정">
-        <header class="panel-head"><button class="back" id="settingsBack">←</button><h2>설정</h2></header>
-        <div class="settings-list">
+    <section id="settings" class="screen panel-screen" aria-label="설정">
+        <header class="head"><button class="btn back" id="settingsBack" aria-label="뒤로">◀</button><h2>설정</h2></header>
+        <div class="settings-list box">
             <label>배경음악 <input type="range" id="volMusic" min="0" max="1" step="0.05"></label>
             <label>효과음 <input type="range" id="volSfx" min="0" max="1" step="0.05"></label>
-            <label><input type="checkbox" id="optDamage"> 피해 숫자 표시</label>
-            <label><input type="checkbox" id="optShake"> 화면 흔들림</label>
-            <button id="resetSave" class="ghost small">저장 데이터 전체 삭제</button>
+            <label class="check"><input type="checkbox" id="optDamage"> 피해 숫자 보기</label>
+            <label class="check"><input type="checkbox" id="optShake"> 화면 흔들림</label>
+            <label class="check"><input type="checkbox" id="optFlash"> 화면 번쩍임</label>
+            <button id="resetSave" class="btn small ghost">저장 데이터 모두 지우기</button>
         </div>
     </section>
 
-    <div id="stick" class="stick" aria-hidden="true"><div class="knob"></div></div>
-    <button id="pauseBtn" class="pause-btn" aria-label="일시정지">II</button>
+    <div id="stickHint" class="stick-hint"></div>
+    <button id="pauseBtn" class="btn pause-btn" aria-label="일시정지">II</button>
     <div id="toasts" class="toasts" aria-live="polite"></div>
 
-    <script type="module" src="js/survival/main.js?v=2.0.1"></script>
+    <script type="module" src="js/survival/main.js?v=3.0.1"></script>
 <script src="js/common/mute.js?v=1" data-mute-style="right:12px;bottom:12px;left:auto"></script></body>
 </html>
