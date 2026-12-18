@@ -509,6 +509,10 @@ def head(c):
         bc = HAIR[s['beard_col'] or s['hair']]
         top, rows = BEARD_T[b]
         tmpl(S, x0, y0, rows, {'a': bc[0], 'b': bc[1], 'c': bc[2], 'r': hexc('b83a3a')}, top)
+    if s.get('scar'):
+        S.put(x0 + 9, ey - 1, hexc('c84a4a'))
+        S.put(x0 + 10, ey + 2, hexc('c84a4a'))
+        S.put(x0 + 9, ey + 3, hexc('c84a4a'))
     headgear(c, ey)
 
 
@@ -615,10 +619,13 @@ def headgear(c, ey):
         S.put(x0 - 2, y0 + 3, hc[1])
         S.put(x0 - 2, y0 + 4, hc[2])
         S.put(x0 - 3, y0 + 5, hc[2])
-        f = CLOTH['white']
+        f = CLOTH[s['plume']] if s.get('plume') else CLOTH['white']
         S.line(x0 + 2, y0, x0 - 1, y0 - 4, f[1])
         S.put(x0 - 2, y0 - 5, f[0])
         S.put(x0, y0 - 3, f[2])
+        if s.get('plume'):
+            S.line(x0 + 4, y0, x0 + 2, y0 - 5, f[1])
+            S.put(x0 + 2, y0 - 6, f[0])
         S.put(x0 + 3, y0 + 3, g[1])
     elif h == 'feather':
         cols = [CLOTH['crimson'], CLOTH['yellow'], CLOTH['teal']]
@@ -956,38 +963,38 @@ def gold_cape(spec, col):
 
 
 BASE = {
-    # 촉
-    24: dict(main='shu', trim='steel', head='headband', head_col='shu', weapon='spear', eyes='big', blush=True, hair_style='topknot'),
+    # 촉 (초상화와 같은 특징을 도트에도 넣는다)
+    24: dict(main='shu', trim='steel', head='helmet', head_col='shu', plume='white', weapon='spear', eyes='big', blush=True),
     25: dict(main='shu', trim='leather', skin='dark', hair_style='wild', beard='short', weapon='glaive', outfit='light', eyes='fierce'),
-    26: dict(main='jade', trim='gold', outfit='robe', head='cap', head_col='black', weapon='scroll', beard='goatee', eyes='calm', sash='gold'),
-    16: dict(main='shu', trim='gold', hair='white', beard='white_long', beard_col='white', head='helmet', head_col='steel', plume='crimson', weapon='bow', eyes='old'),
+    26: dict(main='jade', trim='gold', outfit='robe', head='cap', head_col='shu', weapon='scroll', beard='goatee', eyes='calm', sash='gold'),
+    16: dict(main='shu', trim='gold', hair='white', beard='white_long', beard_col='white', head='helmet', head_col='shu', plume='gold', weapon='bow', eyes='old'),
     17: dict(main='white', trim='steel', head='lion', head_col='steel', plume='white', weapon='spear', eyes='fierce', cape='white'),
     2: dict(main='shu', trim='black', skin='tan', beard='bushy', hair_style='wild', weapon='snake', eyes='fierce', outfit='armor', big=True),
-    0: dict(main='shu', trim='gold', head='crown', head_col='black', weapon='twin_swords', outfit='armor', eyes='normal', beard='goatee', cape='yellow'),
+    0: dict(main='shu', trim='gold', head='crown', head_col='shu', weapon='twin_swords', outfit='armor', eyes='normal', beard='goatee', cape='yellow'),
     1: dict(main='shu', trim='gold', skin='red', head='scholar', head_col='shu', beard='long', weapon='glaive', outfit='robe', eyes='calm', sash='gold'),
-    9: dict(main='white', trim='navy', head='scholar', head_col='navy', weapon='fan', outfit='robe', eyes='calm', sash='navy', beard='goatee'),
+    9: dict(main='white', trim='navy', head='tall_hat', head_col='black', weapon='fan', outfit='robe', eyes='calm', sash='navy', cape='navy'),
     15: dict(main='white', trim='steel', head='helmet', head_col='steel', plume='shu', weapon='spear', eyes='big', cape='shu', blush=True),
     # 위
-    30: dict(main='wei', trim='steel', head='helmet', head_col='steel', weapon='sword_shield', eyes='normal', beard='stubble'),
-    31: dict(main='wei', trim='leather', head='headband', head_col='navy', weapon='crossbow', outfit='light', eyes='normal'),
+    30: dict(main='wei', trim='steel', head='helmet', head_col='wei', weapon='sword_shield', eyes='normal', beard='short'),
+    31: dict(main='wei', trim='leather', hair='brown', head='headband', head_col='navy', weapon='crossbow', outfit='light', eyes='normal'),
     32: dict(main='wei', trim='steel', head='headband', head_col='crimson', weapon='twin_swords', eyes='fierce', hair_style='wild'),
-    4: dict(main='wei', trim='steel', head='helmet', head_col='navy', plume='navy', weapon='spear', eyes='patch', beard='short'),
-    19: dict(main='wei', trim='leather', skin='light', hair='black', hair_style='wild', head='headband', head_col='wei', outfit='bare', belly=True, weapon='mace', eyes='fierce', big=True, blush=True),
-    20: dict(main='wei', trim='black', skin='dark', hair_style='wild', weapon='twin_halberd', eyes='fierce', beard='stubble', big=True),
-    3: dict(main='navy', trim='gold', head='crown', head_col='black', weapon='sword', eyes='sly', beard='goatee', cape='crimson'),
-    18: dict(main='wei', trim='gold', head='helmet', head_col='gold', plume='crimson', weapon='halberd', eyes='fierce', beard='short', cape='navy'),
-    10: dict(main='purple', trim='black', head='cap', head_col='black', weapon='fan', outfit='robe', eyes='sly', beard='long', beard_col='gray', sash='black'),
-    5: dict(main='navy', trim='white', head='cap', head_col='navy', weapon='scroll', outfit='robe', eyes='calm', sash='white'),
+    4: dict(main='wei', trim='steel', hair_style='tied', knot='wei', weapon='spear', eyes='patch', beard='short', cape='navy'),
+    19: dict(main='wei', trim='leather', skin='light', hair_style='topknot', beard='short', outfit='bare', belly=True, weapon='mace', eyes='fierce', big=True, blush=True),
+    20: dict(main='navy', trim='steel', skin='tan', hair_style='wild', head='headband', head_col='gold', weapon='twin_halberd', eyes='fierce', beard='short', big=True),
+    3: dict(main='navy', trim='gold', head='crown', head_col='gold', weapon='sword', eyes='sly', beard='goatee', cape='crimson'),
+    18: dict(main='wei', trim='steel', head='helmet', head_col='steel', plume='navy', weapon='halberd', eyes='fierce', beard='short', cape='navy'),
+    10: dict(main='black', trim='purple', head='tall_hat', head_col='purple', weapon='fan', outfit='robe', eyes='sly', beard='long', beard_col='gray', sash='purple', hair='gray'),
+    5: dict(main='navy', trim='white', head='cap', head_col='black', weapon='scroll', outfit='robe', eyes='calm', sash='white'),
     # 오
-    36: dict(main='wu', trim='steel', head='headband', head_col='wu', weapon='sword', eyes='fierce', beard='stubble'),
-    37: dict(main='wu', trim='leather', head='headband', head_col='orange', weapon='bow', outfit='light', eyes='normal'),
-    38: dict(main='wu', trim='steel', hair='white', beard='white_long', beard_col='white', weapon='sword_shield', eyes='old', head='helmet', head_col='steel'),
-    21: dict(main='wu', trim='steel', head='helmet', head_col='steel', plume='orange', weapon='twin_spears', eyes='fierce', cape='orange'),
-    22: dict(main='wu', trim='black', hair='gray', beard='short', beard_col='gray', weapon='whip', eyes='old', outfit='armor', head='headband', head_col='black'),
-    23: dict(main='wu', trim='steel', weapon='sword', eyes='big', blush=True, hair_style='tied', knot='orange'),
-    6: dict(main='wu', trim='gold', head='crown', head_col='crimson', hair='purple', beard='short', beard_col='purple', weapon='sword', eyes='normal', cape='purple'),
-    7: dict(main='teal', trim='gold', head='bandana', head_col='crimson', weapon='bow', outfit='light', eyes='fierce', hair_style='wild'),
-    11: dict(main='crimson', trim='white', head='scholar', head_col='crimson', weapon='sword', outfit='robe', eyes='big', sash='white', blush=True),
+    36: dict(main='wu', trim='steel', hair_style='wild', weapon='sword', eyes='fierce', beard='stubble', scar=True),
+    37: dict(main='wu', trim='leather', head='headband', head_col='crimson', hair_style='tied', weapon='bow', outfit='light', eyes='normal', beard='goatee'),
+    38: dict(main='wu', trim='gold', hair='white', beard='white_long', beard_col='white', weapon='sword_shield', eyes='old', head='helmet', head_col='brown', plume='crimson'),
+    21: dict(main='wu', trim='gold', head='helmet', head_col='brown', plume='crimson', weapon='twin_spears', eyes='fierce', cape='orange'),
+    22: dict(main='wu', trim='black', hair='gray', beard='short', beard_col='gray', weapon='whip', eyes='old', outfit='armor', head='headband', head_col='crimson'),
+    23: dict(main='crimson', trim='gold', weapon='sword', eyes='big', blush=True, hair_style='tied', knot='crimson', cape='crimson'),
+    6: dict(main='wu', trim='gold', head='crown', head_col='crimson', hair='brown', beard='short', beard_col='purple', weapon='sword', eyes='normal', cape='purple'),
+    7: dict(main='teal', trim='gold', head='bandana', head_col='teal', weapon='bow', outfit='light', eyes='fierce', hair_style='wild', plume='crimson'),
+    11: dict(main='crimson', trim='white', head='cap', head_col='crimson', hair='brown', weapon='sword', outfit='robe', eyes='big', sash='white', blush=True),
     8: dict(main='crimson', trim='gold', head='circlet', weapon='flute', outfit='robe', eyes='calm', hair_style='long', cape='orange', sash='gold', gem='crimson'),
 }
 

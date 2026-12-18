@@ -1,8 +1,8 @@
 extends RefCounted
 # 도트 UI 공용 도구: 글꼴, 글자, 패널, 아이콘, 장수 그림
-const UNITS := preload("res://art/units.png")
-const ENEMIES := preload("res://art/enemies.png")
-const BOSSES := preload("res://art/bosses.png")
+const UNITS := preload("res://art/units_hd.png")
+const ENEMIES := preload("res://art/enemies_hd.png")
+const BOSSES := preload("res://art/bosses_hd.png")
 const ICONS := preload("res://art/icons.png")
 const LOGO := preload("res://art/logo.png")
 const FRAME := {"idle0": 0, "idle1": 1, "walk0": 2, "walk1": 3, "wind": 4, "strike": 5}
@@ -139,7 +139,7 @@ static func unit_row(id: int) -> int:
 	return _row.get(id, 0)
 
 static func unit_region(id: int, frame: String) -> Rect2:
-	return Rect2(FRAME.get(frame, 0) * 32, unit_row(id) * 32, 32, 32)
+	return Rect2(FRAME.get(frame, 0) * 64, unit_row(id) * 64, 64, 64)
 
 # 장수 전신 (발 위치 기준)
 static func unit(ci: CanvasItem, id: int, feet: Vector2, frame: String = "idle0", scale: int = 2, flip: bool = false, mod: Color = Color.WHITE) -> void:
@@ -155,10 +155,10 @@ static func unit(ci: CanvasItem, id: int, feet: Vector2, frame: String = "idle0"
 # 초상화: 머리 부분을 크게
 static func portrait(ci: CanvasItem, id: int, r: Rect2, frame: String = "idle0", mod: Color = Color.WHITE) -> void:
 	var src := unit_region(id, frame)
-	var crop := Rect2(src.position + Vector2(7, 5), Vector2(18, 18))
+	var crop := Rect2(src.position + Vector2(14, 10), Vector2(36, 36))
 	# 2배 이상이면 정수 배율로 또렷하게, 작은 칸은 꽉 차게
 	var fit: float = minf(r.size.x / crop.size.x, r.size.y / crop.size.y)
-	var scale: float = floor(fit) if fit >= 2.0 else fit
+	var scale: float = floor(fit) if fit >= 1.0 else fit
 	var size := crop.size * scale
 	var pos := r.position + (r.size - size) * 0.5
 	pos = Vector2(round(pos.x), round(pos.y))

@@ -651,25 +651,26 @@ func draw_info(r: Rect2) -> void:
 	var id: int = sel.id
 	var d := R.data(id)
 	var rank: int = sel.rank
-	unit_frame_box(Rect2(r.position + Vector2(10, 10), Vector2(64, 64)), id, rank)
-	P.text(self, r.position + Vector2(84, 8), d.name, 24, P.rank_color(rank))
-	P.text_plain(self, r.position + Vector2(84 + P.width(d.name, 24) + 8, 12), R.RANKS[rank], 20, P.rank_color(rank).darkened(0.1))
-	P.text_plain(self, r.position + Vector2(84, 36), "%s · %s" % [R.FACTIONS[d.faction], d.role], 20, R.COLORS[d.faction])
+	unit_frame_box(Rect2(r.position + Vector2(10, 10), Vector2(84, 84)), id, rank)
+	var tx := r.position.x + 100
+	P.text(self, Vector2(tx, r.position.y + 6), d.name, 24, P.rank_color(rank))
+	P.text_plain(self, Vector2(tx + P.width(d.name, 24) + 8, r.position.y + 10), R.RANKS[rank], 20, P.rank_color(rank).darkened(0.1))
+	P.text_plain(self, Vector2(tx, r.position.y + 34), "%s · %s" % [R.FACTIONS[d.faction], d.role], 20, R.COLORS[d.faction])
 	var dmg: float = float(d.damage) * game.damage_mult(sel, game.aura_units())
-	var sx := r.position.x + 84
-	sx += P.text_plain(self, Vector2(sx, r.position.y + 56), "공", 20, Color("ff9a8a")) + 4
-	sx += P.text_plain(self, Vector2(sx, r.position.y + 56), fmt_num(dmg), 20, P.CREAM) + 10
-	sx += P.text_plain(self, Vector2(sx, r.position.y + 56), "속", 20, Color("8ad0ff")) + 4
-	sx += P.text_plain(self, Vector2(sx, r.position.y + 56), "%.1f" % float(d.rate), 20, P.CREAM) + 10
-	sx += P.text_plain(self, Vector2(sx, r.position.y + 56), "사", 20, Color("a8ff9a")) + 4
+	var sx := tx
+	sx += P.text_plain(self, Vector2(sx, r.position.y + 56), "공", 20, Color("ff9a8a")) + 2
+	sx += P.text_plain(self, Vector2(sx, r.position.y + 56), fmt_num(dmg), 20, P.CREAM) + 4
+	sx += P.text_plain(self, Vector2(sx, r.position.y + 56), "속", 20, Color("8ad0ff")) + 2
+	sx += P.text_plain(self, Vector2(sx, r.position.y + 56), "%.1f" % float(d.rate), 20, P.CREAM) + 4
+	sx += P.text_plain(self, Vector2(sx, r.position.y + 56), "사", 20, Color("a8ff9a")) + 2
 	P.text_plain(self, Vector2(sx, r.position.y + 56), "%d" % int(game.reach(sel)), 20, P.CREAM)
-	btn(Rect2(r.position + Vector2(80, 52), Vector2(200, 26)), "noop", null, "공격력 · 공격 간격(초) · 사거리\n훈련과 군주 버프가 반영된 값")
-	P.text_plain(self, r.position + Vector2(12, 82), R.skill_name(id), 20, P.GOLD)
-	P.wrap(self, r.position + Vector2(12 + P.width(R.skill_name(id), 20) + 10, 82), R.skill_desc(id), r.size.x - 40 - P.width(R.skill_name(id), 20), 20, P.CREAM, 22)
+	btn(Rect2(Vector2(tx - 4, r.position.y + 52), Vector2(r.end.x - tx - 4, 26)), "noop", null, "공격력 · 공격 간격(초) · 사거리\n훈련과 군주 버프가 반영된 값")
 	if rank >= 2:
-		P.bar(self, Rect2(r.position.x + 12, r.position.y + 128, 120, 10), sel.mana / 100.0, Color("6ac8ff"))
-		P.text_plain(self, r.position + Vector2(140, 122), "기력", 20, Color("6ac8ff"))
-	P.text_plain(self, r.position + Vector2(r.size.x - 12, 122), "피해 " + fmt_num(sel.dmg), 20, DIM, 2)
+		P.bar(self, Rect2(tx, r.position.y + 82, 64, 10), sel.mana / 100.0, Color("6ac8ff"))
+		btn(Rect2(tx, r.position.y + 78, 64, 18), "noop", null, "기력: 가득 차면 고유 기술을 씁니다")
+	P.text_plain(self, Vector2(r.end.x - 12, r.position.y + 76), "피해 " + fmt_num(sel.dmg), 20, DIM, 2)
+	P.text_plain(self, r.position + Vector2(12, 100), R.skill_name(id), 20, P.GOLD)
+	P.wrap(self, r.position + Vector2(12 + P.width(R.skill_name(id), 20) + 10, 100), R.skill_desc(id), r.size.x - 40 - P.width(R.skill_name(id), 20), 20, P.CREAM, 22)
 	var list: Array = game.selected_units()
 	if list.size() > 1:
 		var n := mini(list.size(), 10)
@@ -933,7 +934,7 @@ func draw_challenge(c: Rect2) -> void:
 		var f := int(clock * 3) % 2
 		var row: int = ch.sprite
 		draw_rect(Rect2(r.position + Vector2(10, 10), Vector2(100, 100)), Color("1a1424"))
-		draw_texture_rect_region(P.BOSSES, Rect2(r.position + Vector2(12, 10), Vector2(96, 96)), Rect2(f * 48, row * 48, 48, 48))
+		draw_texture_rect_region(P.BOSSES, Rect2(r.position + Vector2(12, 10), Vector2(96, 96)), Rect2(f * 96, row * 96, 96, 96))
 		P.text(self, r.position + Vector2(132, 10), ch.name, 24, Color("ffb84a"))
 		P.text_plain(self, r.position + Vector2(132, 42), ch.desc, 20, DIM)
 		var rew := ""

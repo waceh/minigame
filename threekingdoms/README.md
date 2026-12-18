@@ -82,7 +82,8 @@
 | `scripts/data.gd` | 난이도, 장, 도전, 점괘, 미션 |
 | `scripts/roster.gd` | 장수와 조합식 |
 | `scripts/sfx.gd` | 절차적 효과음과 음악 |
-| `tools/make_art.py`, `tools/make_world.py` | 장수, 적, 배경, 아이콘, 로고 도트 생성 (`art/`에 출력) |
+| `tools/make_art.py`, `tools/make_world.py` | 장수, 적, 배경, 아이콘, 로고 도트 원본 생성 (32px 원본, `art/`에 출력) |
+| `tools/make_hd.py`, `tools/refine.py` | 원본을 2배 해상도 도트(`*_hd.png`)로 정제: 대각선 다듬기, 1px 외곽선, 하이라이트·그림자, 갑옷·머리카락 질감, 눈 반짝이. 게임은 `_hd` 그림만 쓴다. 원본을 다시 만들면 이어서 실행 |
 | `fonts/` | Galmuri 도트 글꼴 (OFL, `fonts/OFL-Galmuri.txt`) |
 
 ## 검증과 웹 빌드

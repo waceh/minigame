@@ -2,7 +2,7 @@ extends Node2D
 # 전장 그리기: 배경, 장수, 적, 투사체, 효과, 떠오르는 글자
 const P := preload("res://scripts/pix.gd")
 const R := preload("res://scripts/roster.gd")
-const BG := [preload("res://art/bg0.png"), preload("res://art/bg1.png"), preload("res://art/bg2.png"), preload("res://art/bg3.png"), preload("res://art/bg4.png"), preload("res://art/bg5.png")]
+const BG := [preload("res://art/bg0_hd.png"), preload("res://art/bg1_hd.png"), preload("res://art/bg2_hd.png"), preload("res://art/bg3_hd.png"), preload("res://art/bg4_hd.png"), preload("res://art/bg5_hd.png")]
 
 var game
 var chapter := 0
@@ -381,10 +381,10 @@ func enemy_texture(e: Dictionary) -> Array:
 	# [텍스처, 영역, 크기]
 	if e.kind == "grunt":
 		var f := int((clock + e.phase) * 6) % 2
-		return [P.ENEMIES, Rect2(f * 32, e.sprite * 32, 32, 32), 32]
+		return [P.ENEMIES, Rect2(f * 64, e.sprite * 64, 64, 64), 32]
 	var f2 := int((clock + e.phase) * 4) % 2
 	var row: int = e.sprite
-	return [P.BOSSES, Rect2(f2 * 48, row * 48, 48, 48), 48]
+	return [P.BOSSES, Rect2(f2 * 96, row * 96, 96, 96), 48]
 
 func draw_enemy(e: Dictionary) -> void:
 	var t := enemy_texture(e)
