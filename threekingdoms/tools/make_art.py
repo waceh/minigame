@@ -995,6 +995,13 @@ BASE = {
     6: dict(main='wu', trim='gold', head='crown', head_col='crimson', hair='brown', beard='short', beard_col='purple', weapon='sword', eyes='normal', cape='purple'),
     7: dict(main='teal', trim='gold', head='bandana', head_col='teal', weapon='bow', outfit='light', eyes='fierce', hair_style='wild', plume='crimson'),
     11: dict(main='crimson', trim='white', head='cap', head_col='crimson', hair='brown', weapon='sword', outfit='robe', eyes='big', sash='white', blush=True),
+    # 새 전설
+    12: dict(main='brown', trim='jade', head='hood', head_col='brown', weapon='scroll', outfit='robe', eyes='sly', beard='bushy', sash='jade', skin='tan'),
+    13: dict(main='shu', trim='gold', head='pheasant', head_col='shu', weapon='spear', eyes='fierce', cape='navy', blush=True),
+    14: dict(main='navy', trim='gold', head='scholar', head_col='navy', weapon='scroll', outfit='robe', eyes='sly', sash='gold', hair_style='long'),
+    27: dict(main='wei', trim='steel', head='helmet', head_col='steel', plume='crimson', weapon='bow', eyes='fierce', cape='crimson', beard='goatee'),
+    28: dict(main='crimson', trim='gold', head='headband', head_col='gold', hair_style='wild', weapon='glaive', eyes='fierce', cape='orange', outfit='armor'),
+    29: dict(main='white', trim='steel', head='turban', head_col='white', weapon='sword', eyes='normal', beard='short', cape='wu'),
     8: dict(main='crimson', trim='gold', head='circlet', weapon='flute', outfit='robe', eyes='calm', hair_style='long', cape='orange', sash='gold', gem='crimson'),
 }
 
@@ -1018,6 +1025,9 @@ def unit_spec(uid):
             spec['cape'] = spec.get('cape') or spec['main']
             if spec.get('head') == 'helmet':
                 spec['head_col'] = 'gold'
+        elif rank == 3:  # 전설: 보랏빛 망토
+            spec['trim'] = 'gold'
+            spec['cape'] = 'purple'
         elif rank == 4:  # 히든: 어두운 각성
             spec['cape'] = 'black'
             spec['trim'] = 'gold'

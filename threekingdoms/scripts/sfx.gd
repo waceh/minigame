@@ -52,6 +52,10 @@ func _ready():
 	sounds["deny"] = make([[180, 0.12, "sq", 0.12, -40]])
 	sounds["click"] = make([[1200, 0.025, "sq", 0.06, 0]])
 	sounds["select"] = make([[880, 0.04, "tri", 0.14, 200]])
+	sounds["heal"] = make([[660, 0.12, "sin", 0.1, 220], [990, 0.18, "sin", 0.08, 200, 0.06]])
+	sounds["card"] = make([[880, 0.06, "tri", 0.18, 0], [1175, 0.12, "tri", 0.18, 0, 0.05], [1568, 0.2, "sin", 0.1, 0, 0.12]], [[0.08, 0.06, 0.6]])
+	sounds["awaken"] = make([[262, 0.6, "saw", 0.1, 0], [523, 0.15, "tri", 0.25, 0, 0.05], [784, 0.15, "tri", 0.25, 0, 0.15], [1046, 0.25, "tri", 0.25, 0, 0.25], [1568, 0.8, "sin", 0.16, 0, 0.35], [2093, 0.7, "sin", 0.08, 0, 0.5]], [[0.6, 0.05, 0.9]])
+	sounds["ping"] = make([[1568, 0.07, "sin", 0.22, 0], [1568, 0.12, "sin", 0.2, 0, 0.13], [2093, 0.16, "sin", 0.12, 0, 0.13]])
 
 func osc(kind: String, phase: float) -> float:
 	match kind:
@@ -104,8 +108,10 @@ func to_wav(buf: PackedFloat32Array, rate: int, loop: bool = false) -> AudioStre
 		wav.loop_end = buf.size()
 	return wav
 
+var quiet := false   # 멀티: 다른 사람 칸의 소리는 끈다
+
 func play(name: String, pitch: float = 1.0):
-	if muted or not sounds.has(name): return
+	if muted or quiet or not sounds.has(name): return
 	var p: AudioStreamPlayer = players[next_player]
 	next_player = (next_player + 1) % players.size()
 	p.stream = sounds[name]

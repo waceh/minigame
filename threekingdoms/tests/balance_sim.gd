@@ -5,6 +5,18 @@ var game
 func _initialize() -> void:
 	call_deferred("run")
 func bot_turn() -> void:
+	# 카드 창이 열리면 게임이 멈추므로 먼저 고른다
+	while not game.offers.is_empty():
+		var hand: Array = game.offers[0]
+		var pick := 0
+		for i in range(hand.size()):
+			if hand[i] in ["spear", "bow", "crit", "wall"]:
+				pick = i
+		if not game.pick_boon(pick):
+			print("pick failed: state=%s hand=%s pick=%d boons=%s" % [game.state, str(hand), pick, str(game.boons)])
+			break
+	game.hud.close_boons()
+	game.paused = false
 	# 조합: 높은 등급 결과부터
 	var order: Array = range(R.RECIPES.size())
 	order.sort_custom(func(a, b): return R.data(R.RECIPES[a].result).rank > R.data(R.RECIPES[b].result).rank)
@@ -14,11 +26,14 @@ func bot_turn() -> void:
 		for k in order:
 			if game.can_craft(R.RECIPES[k]):
 				game.selected = -1
-				game.craft(k)
-				crafted = true
+				crafted = game.craft(k)
 				break
-	while game.gold >= 20 and game.units.size() < game.MAX_UNITS:
-		game.summon()
+	for u in game.units:
+		if game.can_awaken(u):
+			game.awaken(u.uid)
+	while game.gold >= game.summon_cost() and game.units.size() < game.MAX_UNITS:
+		if not game.summon():
+			break
 	if game.units.size() >= game.MAX_UNITS:
 		for u in game.units:
 			if u.rank == 0:
@@ -39,8 +54,14 @@ func bot_turn() -> void:
 	if game.challenge_ready(1) and game.alive_count() < game.enemy_cap() * 0.3:
 		game.challenge(1)
 func run() -> void:
-	for d in range(3):
-		for seed in [1, 2, 3, 4]:
+	var diffs: Array = [0, 1, 2]
+	var seeds: Array = [1, 2, 3, 4]
+	if OS.get_environment("TK_DIFF") != "":
+		diffs = [int(OS.get_environment("TK_DIFF"))]
+	if OS.get_environment("TK_SEEDS") != "":
+		seeds = Array(OS.get_environment("TK_SEEDS").split(",")).map(func(x): return int(x))
+	for d in diffs:
+		for seed in seeds:
 			game = load("res://main.tscn").instantiate()
 			game.persist = false
 			root.add_child(game)
@@ -49,6 +70,8 @@ func run() -> void:
 			var args := OS.get_cmdline_user_args()
 			if args.size() >= 4:
 				game.HP_GROWTH = float(args[0]); game.WAVE_COUNT = float(args[1]); game.BOSS_BASE = float(args[2]); game.BOSS_PER = float(args[3])
+			if OS.get_environment("TK_SCAN") != "":
+				game.scan_every = float(OS.get_environment("TK_SCAN"))
 			game.new_game(d)
 			var t := 0.0
 			var peak := 0
@@ -57,11 +80,14 @@ func run() -> void:
 					game.step(0.05)
 				t += 0.5
 				peak = maxi(peak, game.alive_count())
+				if OS.get_environment("TK_TRACE") != "":
+					print("t=%d wave=%d units=%d bench=%d gold=%d offers=%d paused=%s win=%s" % [int(t), game.wave, game.units.size(), game.bench.size(), game.gold, game.offers.size(), str(game.paused), game.hud.window])
 				bot_turn()
 			var ranks := [0, 0, 0, 0, 0, 0]
+			var syn: Array = game.synergy_tiers(game.synergy_counts())
 			for u in game.units:
 				ranks[u.rank] += 1
-			print("diff=%d seed=%d won=%s wave=%d peak=%d kills=%d time=%d units=%s up=%s | %s" % [d, seed, str(game.result.get("won", false)), game.wave, peak, game.kills, int(game.elapsed), str(ranks), str(game.upgrades), game.result.get("reason", "")])
+			print("diff=%d seed=%d won=%s wave=%d peak=%d kills=%d time=%d units=%s up=%s syn=%s boons=%d | %s" % [d, seed, str(game.result.get("won", false)), game.wave, peak, game.kills, int(game.elapsed), str(ranks), str(game.upgrades), str(syn), game.boons.size(), game.result.get("reason", "")])
 			game.queue_free()
 			await process_frame
 	quit()

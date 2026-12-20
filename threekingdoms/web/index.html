@@ -15,11 +15,15 @@
 <body>
     <canvas id="canvas" tabindex="0" aria-label="삼국지 · 난세의 수호자 게임">브라우저가 게임 화면을 지원하지 않습니다.</canvas>
     <div id="loading" role="status"><span id="loadMessage">삼국의 영웅들을 불러오는 중…</span><progress id="progress"></progress></div>
+    <script>
+        // 멀티 중계 서버 주소 (server/README.md 참고). 비워 두면 localhost에서만 ws://주소:8787 을 씁니다.
+        window.TK_SERVER = '';
+    </script>
     <!-- Godot 4.5 runtime is shared with sky-steps; only this game's pack is new. -->
     <script src="../../jumpking/web/index.js"></script>
     <script>
         const engine = new Engine({
-            executable: '../../jumpking/web/index', mainPack: 'index.pck?v=6.1.0',
+            executable: '../../jumpking/web/index', mainPack: 'index.pck?v=6.7.0',
             canvasResizePolicy: 2, focusCanvas: true, args: [], gdextensionLibs: []
         });
         engine.startGame({onProgress(current, total) {

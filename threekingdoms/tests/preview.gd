@@ -35,17 +35,34 @@ func setup_battle() -> void:
 		game.step(0.05)
 	game.spawn_left = 0
 	for i in range(30):
+		game.spawn_left = i
 		var e: Dictionary = game.spawn_enemy("grunt", 0)
 		e.d = 144 + i * 70.0
+	game.wave_time = 9.0
 	game.step(0.1)
 	game.select_only(game.units[1].uid)
 	game.set_process(false)
+func setup_conv() -> void:
+	game.new_game(1)
+	game.hud.cards.clear()
+	game.hud.toasts.clear()
+	game.hud.banners.clear()
+	for id in [24, 24, 24, 38, 25, 0, 302, 1, 9, 30, 31]:
+		var p: Vector2 = game.free_spot()
+		game.add_unit(id, p, p, 20)
+	game.save.goal = 209
+	game.refresh_ready()
+	game.select_only(game.units[5].uid)
+	game.locked[game.units[5].uid] = true
+	game.set_process(false)
+
 func _process(_dt: float) -> bool:
 	ticks += 1
 	match ticks:
 		10: snap("01_title")
 		12: game.hud.title_page = "help"
 		20: snap("02_help")
+
 		22: game.hud.title_page = "book"; game.hud.book_rank = 1; game.hud.book_id = 2
 		30: snap("03_book")
 		32: game.hud.title_page = "main"; setup_battle()
@@ -68,5 +85,18 @@ func _process(_dt: float) -> bool:
 		118: snap("12_pause")
 		120: game.paused = false; game.set_process(true); game.end_game(true)
 		200: snap("13_result")
-		201: quit()
+		201: game.state = "title"; game.hud.title_page = "help"; game.hud.help_page = 1
+		204: snap("02b_help2")
+		205: game.hud.help_page = 2
+		208: snap("02c_help3")
+		209: game.hud.help_page = 0
+		210: setup_conv()
+		216: snap("14_convenience")
+		217: game.hud.mouse = Vector2(100, 70)
+		220: snap("15_goal_hover")
+		222: game.hud.mouse = Vector2(640, 300); game.boons = {"spear": 1, "wall": 2}; game.offers = [["firearrow", "heir", "banner0"], ["seal", "luck", "crit"]]; game.hud.open_boons()
+		230: snap("16_boons")
+		232: game.hud.close_boons(); game.hud.mouse = Vector2(-100, -100)
+		240: snap("17_offer_button")
+		241: quit()
 	return false

@@ -5,6 +5,7 @@ const R := preload("res://scripts/roster.gd")
 const BG := [preload("res://art/bg0_hd.png"), preload("res://art/bg1_hd.png"), preload("res://art/bg2_hd.png"), preload("res://art/bg3_hd.png"), preload("res://art/bg4_hd.png"), preload("res://art/bg5_hd.png")]
 
 var game
+var q := 0          # 이 판이 그리는 칸 (멀티 2×2)
 var chapter := 0
 var prev_chapter := -1
 var fade := 0.0
@@ -57,10 +58,25 @@ func sparkle(p: Vector2, col: Color, n: int = 6) -> void:
 		particles.append({"p": p + Vector2(rnd.randf_range(-14, 14), rnd.randf_range(-36, 0)), "v": Vector2(0, -rnd.randf_range(20, 60)),
 			"life": rnd.randf_range(0.4, 0.8), "t": 0.0, "col": col, "g": 0.0, "s": 2.0, "twinkle": true})
 
+func heal_fx(p: Vector2) -> void:
+	# 주술사 회복: 초록 고리와 떠오르는 빛
+	add_fx({"type": "ring", "p": p, "life": 0.5, "col": Color(0.55, 1.0, 0.6), "r": 140.0})
+	for i in range(8):
+		particles.append({"p": p + Vector2(rnd.randf_range(-60, 60), rnd.randf_range(-40, 10)), "v": Vector2(0, -rnd.randf_range(30, 60)),
+			"life": rnd.randf_range(0.4, 0.7), "t": 0.0, "col": Color("8cffa0"), "g": 0.0, "s": 2.0, "twinkle": true})
+
 func float_text(p: Vector2, s: String, col: Color, size: int = 20) -> void:
 	texts.append({"p": p, "s": s, "col": col, "t": 0.0, "life": 0.9, "size": size, "vy": -50.0})
 
 func damage_number(p: Vector2, amount: float, crit: bool) -> void:
+	if game and not game.save.get("numbers", true):
+		return
+	# 네 칸을 함께 볼 때 남의 칸 숫자는 큰 것만
+	if game and game.multi:
+		if game.zoom and q != game.view_q:
+			return
+		if not game.zoom and q != game.local_seat and not crit:
+			return
 	var s := fmt_num(amount)
 	if crit:
 		texts.append({"p": p + Vector2(rnd.randf_range(-8, 8), -40), "s": s + "!", "col": Color("ffd23a"), "t": 0.0, "life": 0.7, "size": 20, "vy": -70.0, "pop": true})
@@ -153,6 +169,8 @@ func target_marker(uid: int) -> void:
 	target_t = 0.0
 
 func shake(a: float) -> void:
+	if game and not game.save.get("shake", true):
+		return
 	shake_amt = maxf(shake_amt, a)
 
 # ───────────── 갱신 ─────────────
@@ -194,10 +212,11 @@ func _process(dt: float) -> void:
 			marker = {}
 	target_t += dt
 	if shake_amt > 0.2:
-		position = Vector2(0, game.FIELD_Y if game else 44.0) + Vector2(round(rnd.randf_range(-shake_amt, shake_amt) / 2) * 2, round(rnd.randf_range(-shake_amt, shake_amt) / 2) * 2)
+		position = Vector2(round(rnd.randf_range(-shake_amt, shake_amt) / 2) * 2, round(rnd.randf_range(-shake_amt, shake_amt) / 2) * 2) * scale.x
 	else:
-		position = Vector2(0, game.FIELD_Y if game else 44.0)
-	queue_redraw()
+		position = Vector2.ZERO
+	if is_visible_in_tree():
+		queue_redraw()
 
 # ───────────── 그리기 ─────────────
 func _draw() -> void:
@@ -206,10 +225,11 @@ func _draw() -> void:
 		draw_texture_rect(BG[prev_chapter], Rect2(0, 0, 1280, 560), false, Color(1, 1, 1, fade))
 	if game == null:
 		return
+	var mine: bool = q == game.local_seat
 	draw_summon_circle()
 	draw_gate()
 	# 선택 장수 사거리
-	var sel: Dictionary = game.unit_by_uid(game.selected)
+	var sel: Dictionary = game.unit_by_uid(game.selected) if mine else {}
 	if not sel.is_empty() and game.state == "play":
 		var r: float = game.reach(sel)
 		draw_dashed_ellipse(sel.pos, r, Color(1, 1, 1, 0.35))
@@ -221,8 +241,9 @@ func _draw() -> void:
 	# 깊이 정렬
 	var items: Array = []
 	for e in game.enemies:
-		items.append([e.pos.y, 0, e])
-	for u in game.units:
+		if e.get("q", 0) == q:
+			items.append([e.pos.y, 0, e])
+	for u in game.seat_units(q):
 		items.append([u.pos.y + 0.5, 1, u])
 	for f in fx:
 		if f.type == "corpse":
@@ -241,7 +262,7 @@ func _draw() -> void:
 			0: draw_enemy(it[2])
 			1: draw_unit(it[2])
 			2: draw_corpse(it[2])
-	for s in game.shots:
+	for s in game.seat_shots(q):
 		draw_shot(s)
 	for f in fx:
 		draw_fx(f)
@@ -261,7 +282,7 @@ func _draw() -> void:
 		else:
 			draw_rect(Rect2(ap, Vector2(2, 2)), Color(c2.r, c2.g, c2.b, 0.7))
 	# 선택 상자
-	if game.dragging and game.drag_start.distance_to(game.drag_now) > 10:
+	if mine and game.dragging and game.drag_start.distance_to(game.drag_now) > 10:
 		var rect := Rect2(game.drag_start, game.drag_now - game.drag_start).abs()
 		draw_rect(rect, Color(0.5, 1, 0.6, 0.12))
 		draw_rect(rect, Color("8cff9a"), false, 2.0)
@@ -272,7 +293,13 @@ func _draw() -> void:
 		var size: int = t.size
 		if t.get("pop", false) and t.t < 0.12:
 			size = 36 if size >= 24 else 24
-		P.text(self, t.p, t.s, size, col, 1, Color(0.11, 0.08, 0.15, col.a))
+		if scale.x < 0.99:
+			# 작게 보일 때도 글자는 화면 크기 그대로 또렷하게
+			draw_set_transform(t.p, 0, Vector2.ONE / scale.x)
+			P.text(self, Vector2.ZERO, t.s, size, col, 1, Color(0.11, 0.08, 0.15, col.a))
+			draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+		else:
+			P.text(self, t.p, t.s, size, col, 1, Color(0.11, 0.08, 0.15, col.a))
 
 func snap(p: Vector2) -> Vector2:
 	return Vector2(round(p.x / 2) * 2, round(p.y / 2) * 2)
@@ -309,7 +336,7 @@ func draw_summon_circle() -> void:
 		var a2 := -clock * 0.9 + TAU * i / 6.0
 		var p2 := c + Vector2(cos(a2) * 30, sin(a2) * 15)
 		draw_rect(Rect2(snap(p2) - Vector2(2, 2), Vector2(4, 4)), Color(1, 1, 1, 0.35 + 0.3 * pulse))
-	if game.state == "play" and game.gold >= R.SUMMON_COST and game.units.size() < game.MAX_UNITS:
+	if q == game.local_seat and game.state == "play" and game.gold >= game.summon_cost() and game.units.size() < game.MAX_UNITS:
 		draw_rect(Rect2(snap(c) - Vector2(2, 30 + 4 * pulse), Vector2(4, 8)), Color(1, 0.9, 0.4, 0.4 * pulse))
 
 func draw_gate() -> void:
@@ -336,7 +363,7 @@ func draw_unit_base(u: Dictionary) -> void:
 	draw_shadow(p, 22)
 	var rank: int = u.rank
 	var col := P.rank_color(rank)
-	var selected: bool = game.selection.has(u.uid)
+	var selected: bool = q == game.local_seat and game.selection.has(u.uid)
 	if rank >= 1 or selected:
 		var w := 30.0
 		var c := col if not selected else Color("8cff9a")
@@ -366,6 +393,15 @@ func draw_unit(u: Dictionary) -> void:
 	var mod := Color.WHITE
 	if u.haste > 0 and int(clock * 10) % 2 == 0:
 		mod = Color(1.15, 1.1, 0.8)
+	if u.get("awk", false):
+		# 각성: 금빛 고리와 불꽃
+		var pulse := 0.5 + 0.5 * sin(clock * 3 + u.phase)
+		draw_ellipse_outline(p, 26 + pulse * 4, 11 + pulse * 2, Color(1, 0.85, 0.4, 0.5 + 0.4 * pulse))
+		for i in range(4):
+			var t2 := fmod(clock * 1.2 + i / 4.0 + u.phase, 1.0)
+			var x2 := sin((u.phase + i) * 5.1 + clock) * 16
+			draw_rect(Rect2(snap(p + Vector2(x2, -8 - t2 * 64)), Vector2(4, 4)), Color(1, 0.9 - t2 * 0.5, 0.4, 1.0 - t2))
+		mod = Color(1.12, 1.06, 0.9)
 	P.unit(self, u.id, p - Vector2(0, lift), unit_frame(u), 2, u.face < 0, mod)
 	# 기력
 	if rank >= 2:
@@ -376,6 +412,39 @@ func draw_unit(u: Dictionary) -> void:
 		P.icon(self, "shield", p + Vector2(10, -62), 1)
 	if u.focus >= 0 and u.order == "attack":
 		P.icon(self, "target", p + Vector2(10, -62), 1)
+	if q == game.local_seat:
+		if game.locked.has(u.uid):
+			P.icon(self, "lock", p + Vector2(-22, -62), 1)
+		if game.ready_map.has(u.uid) and game.state == "play":
+			draw_ready_arrow(u, p)
+
+func draw_ready_arrow(u: Dictionary, p: Vector2) -> void:
+	"""조합할 수 있는 장수 머리 위 화살표 (누르면 바로 조합)"""
+	var res: int = R.RECIPES[game.ready_map[u.uid]].result
+	var rank: int = R.data(res).rank
+	var col := P.rank_color(rank)
+	var c := snap(p + Vector2(0, -84 + round(sin(clock * 5 + u.phase) * 3)))
+	var ink := Color(0.11, 0.08, 0.15)
+	# 테두리 → 몸통 → 밝은 면
+	draw_rect(Rect2(c.x - 6, c.y - 14, 12, 12), ink)
+	for i in range(6):
+		var w := 22 - i * 4
+		draw_rect(Rect2(c.x - w * 0.5, c.y - 4 + i * 2, w, 2), ink)
+	draw_rect(Rect2(c.x - 4, c.y - 12, 8, 10), col)
+	for i in range(5):
+		var w2 := 18 - i * 4
+		draw_rect(Rect2(c.x - w2 * 0.5, c.y - 2 + i * 2, w2, 2), col)
+	draw_rect(Rect2(c.x - 4, c.y - 12, 2, 10), col.lightened(0.5))
+	draw_rect(Rect2(c.x - 8, c.y - 2, 6, 2), col.lightened(0.5))
+	# 마우스를 올리면 무엇이 되는지
+	if Rect2(u.pos + Vector2(-18, -104), Vector2(36, 36)).has_point(get_local_mouse_position()):
+		var label := "조합 → %s" % R.title(res)
+		if scale.x < 0.99:
+			draw_set_transform(c + Vector2(0, -36), 0, Vector2.ONE / scale.x)
+			P.text(self, Vector2.ZERO, label, 20, col, 1)
+			draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+		else:
+			P.text(self, c + Vector2(0, -38), label, 20, col, 1)
 
 func enemy_texture(e: Dictionary) -> Array:
 	# [텍스처, 영역, 크기]
@@ -394,7 +463,20 @@ func draw_enemy(e: Dictionary) -> void:
 	if e.stun <= 0:
 		bob = -2.0 if int((clock + e.phase) * 6) % 2 == 0 else 0.0
 	var feet := p + Vector2(0, bob)
-	var dst := Rect2(feet - Vector2(size, (size - 2) * 2), Vector2(size, size) * 2)
+	var tr: String = e.get("trait", "")
+	var big := 1.3 if tr == "brute" else 1.0
+	var hs: float = round(size * big)
+	var dst := Rect2(feet - Vector2(hs, (hs - 2) * 2), Vector2(hs, hs) * 2)
+	if tr == "healer":
+		var pulse := 0.5 + 0.5 * sin(clock * 4 + e.phase)
+		draw_ellipse_outline(feet, 22, 9, Color(0.55, 1.0, 0.6, 0.35 + 0.35 * pulse))
+	elif tr == "swift" and e.stun <= 0:
+		# 달리는 먼지와 속도선
+		for i in range(3):
+			var k := fmod(clock * 3 + e.phase + i / 3.0, 1.0)
+			draw_rect(Rect2(snap(feet + Vector2(-e.dir * (10 + k * 22), -2 - i * 2)), Vector2(4, 2)), Color(0.85, 0.75, 0.55, 0.6 * (1.0 - k)))
+		for i in range(2):
+			draw_rect(Rect2(snap(feet + Vector2(-e.dir * 26 - (8 if e.dir > 0 else 0), -30 - i * 10)), Vector2(8, 2)), Color(1, 1, 1, 0.45))
 	var mod := Color.WHITE
 	if e.slow > 0:
 		mod = Color(0.7, 0.85, 1.3)
@@ -411,10 +493,14 @@ func draw_enemy(e: Dictionary) -> void:
 		draw_texture_rect_region(t[0], dst, t[1], Color(4, 4, 4, 0.75))
 	if flip:
 		draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+	if tr == "armor":
+		draw_shield(snap(feet + Vector2(e.dir * 12, -22)))
 	if e.elite:
 		P.icon(self, "skull", feet + Vector2(-6, -84), 1, Color(1, 0.5, 0.5))
+	if tr == "healer":
+		P.icon(self, "heal", feet + Vector2(-6 + (14 if e.elite else 0), -84), 1)
 	# 체력바
-	var top := feet.y - size * 2 + (6 if size == 32 else 0)
+	var top := feet.y - hs * 2 + (6 if size == 32 else 0)
 	if e.kind != "grunt" or e.hp < e.max or e.elite:
 		var w := 32.0 if size == 32 else 64.0
 		var k: float = clampf(e.hp / e.max, 0, 1)
@@ -437,6 +523,17 @@ func draw_enemy(e: Dictionary) -> void:
 	if target_uid == e.uid and target_t < 0.8:
 		var k3 := 1.0 - target_t / 0.8
 		draw_ellipse_outline(feet, 20 + 10 * k3, 10 + 5 * k3, Color(1, 0.35, 0.3, k3), 2.0)
+
+func draw_shield(c: Vector2) -> void:
+	# 방패병의 큰 방패 (16x20): 멀리서도 한눈에
+	var ink := Color(0.11, 0.08, 0.15)
+	draw_rect(Rect2(c + Vector2(-8, -8), Vector2(16, 18)), ink)
+	draw_rect(Rect2(c + Vector2(-6, -10), Vector2(12, 22)), ink)
+	draw_rect(Rect2(c + Vector2(-6, -8), Vector2(12, 18)), Color("c9d2de"))
+	draw_rect(Rect2(c + Vector2(-4, -6), Vector2(8, 14)), Color("4c7fd6"))
+	draw_rect(Rect2(c + Vector2(-4, -6), Vector2(2, 10)), Color("8ab4ff"))
+	draw_rect(Rect2(c + Vector2(-2, 6), Vector2(4, 2)), Color("30509c"))
+	draw_rect(Rect2(c + Vector2(-2, -2), Vector2(4, 4)), Color("f4c542"))
 
 func draw_corpse(f: Dictionary) -> void:
 	var k: float = f.t / f.life

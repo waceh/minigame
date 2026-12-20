@@ -16,11 +16,83 @@ const CHAPTERS := [
 	{"title": "제6장 · 낙양 결전", "grunt": "폭군 친위대", "boss": "동탁", "sprite": 5, "boss_sprite": 5, "speed": 1.0, "hp": 1.2, "count": 1.0, "line": "폭군의 친위대가 마지막 진격을 시작한다!"},
 ]
 
+# 적 특성: 진마다 섞여 나오는 병종. 맞춤 대응을 하게 만든다
+const TRAITS := {
+	"armor": {"name": "방패병", "icon": "shield", "desc": "원거리 공격 피해 절반", "tip": "근접 장수와 화염(화상)으로", "color": Color("a0c8ff")},
+	"swift": {"name": "기병", "icon": "speed", "desc": "빠르고 둔화가 듣지 않음 · 기절 짧게", "tip": "높은 순간 피해로", "color": Color("ffe066")},
+	"healer": {"name": "주술사", "icon": "heal", "desc": "주변 적의 체력을 회복", "tip": "집중 공격(A)으로 먼저", "color": Color("8cffa0")},
+	"brute": {"name": "거한", "icon": "fist", "desc": "체력이 매우 많고 기절하지 않음", "tip": "강한 단일 공격으로", "color": Color("ffa070")},
+}
+# 진별 구성 [특성, 비율]. 비어 있으면 일반 병사만
+const WAVE_TRAITS := [
+	[], [], [["armor", 0.2]], [["swift", 0.3]], [],
+	[["swift", 0.5]], [["swift", 0.35], ["armor", 0.2]], [["healer", 0.1]], [["swift", 0.55]], [["swift", 0.3]],
+	[["armor", 0.4]], [["armor", 0.3], ["healer", 0.1]], [["brute", 0.15]], [["armor", 0.45]], [["armor", 0.3]],
+	[["healer", 0.12]], [["armor", 0.3], ["swift", 0.3]], [["brute", 0.2], ["healer", 0.1]], [["swift", 0.45], ["healer", 0.1]], [["healer", 0.1]],
+	[["swift", 0.6]], [["brute", 0.25]], [["swift", 0.4], ["healer", 0.12]], [["armor", 0.4], ["brute", 0.15]], [["swift", 0.4]],
+	[["armor", 0.3], ["swift", 0.2], ["healer", 0.1]], [["brute", 0.25], ["healer", 0.12]], [["armor", 0.45], ["swift", 0.2]], [["armor", 0.2], ["swift", 0.2], ["brute", 0.15], ["healer", 0.12]], [["armor", 0.3], ["healer", 0.1]],
+]
+
+# 주간 도전: 주마다 바뀌는 규칙 (같은 주에는 모두 같은 규칙 · 같은 시작 난수)
+const WEEKLY := [
+	{"name": "기병의 주", "desc": "모든 진에 기병이 30% 더 섞여 옵니다"},
+	{"name": "궁핍한 주", "desc": "소환 25금 · 대신 진 보상 1.5배"},
+	{"name": "영웅의 주", "desc": "희귀 장수 둘과 시작 · 적 체력 +20%"},
+	{"name": "카드의 주", "desc": "3진마다 강화 카드"},
+]
+
+# 진영 결속: 희귀 이상 '서로 다른' 같은 진영 장수 수 → 그 진영 장수가 강해진다
+const SYN_STEPS := [3, 5, 7]
+const SYNERGY := [
+	{"name": "인의", "desc": "촉 장수 공격 속도", "vals": [0.1, 0.2, 0.3], "fmt": "+%d%%"},
+	{"name": "패도", "desc": "위 장수가 적장·정예·도전 보스에게 주는 피해", "vals": [0.2, 0.4, 0.6], "fmt": "+%d%%"},
+	{"name": "강동", "desc": "오 장수 치명타 확률", "vals": [0.06, 0.12, 0.18], "fmt": "+%d%%p"},
+]
+
+static func wave_traits(w: int) -> Array:
+	if w < 1:
+		return []
+	return WAVE_TRAITS[(w - 1) % WAVE_TRAITS.size()]
+
+static func trait_for(w: int, n: int) -> String:
+	"""그 진의 n번째 병사 특성 (난수 없이 고르게 섞는다)"""
+	var h := (n * 37 + w * 11) % 100
+	var acc := 0.0
+	for t in wave_traits(w):
+		acc += float(t[1]) * 100.0
+		if h < acc:
+			return t[0]
+	return ""
+
+# 강화 카드: 정해진 진이 시작될 때 셋 중 하나를 고른다 (사람마다 따로)
+const BOON_WAVES := [3, 8, 13, 18, 23, 28]
+const BOONS := {
+	"spear": {"name": "날 선 창끝", "desc": "근접 장수 공격력 +25%", "max": 3, "icon": "sword"},
+	"bow": {"name": "강궁", "desc": "원거리 장수 공격력 +20%", "max": 3, "icon": "target"},
+	"ration": {"name": "군량 보급", "desc": "소환 비용 -3금", "max": 2, "icon": "gold"},
+	"draft": {"name": "징병령", "desc": "흔함 장수 4명이 병영에 들어옵니다", "max": 9, "icon": "people"},
+	"seal": {"name": "옥새 조각", "desc": "보옥 +6", "max": 9, "icon": "jade"},
+	"merchant": {"name": "상단 호위", "desc": "적 처치 금화 +1", "max": 2, "icon": "gold"},
+	"tactics": {"name": "병법서", "desc": "기력 충전 +35% (고유 기술을 더 자주)", "max": 2, "icon": "book"},
+	"drill": {"name": "조련", "desc": "훈련 비용 -25%", "max": 2, "icon": "up"},
+	"luck": {"name": "천운", "desc": "소환 운 +2단계 (훈련 최대치를 넘어서도)", "max": 2, "icon": "star"},
+	"firearrow": {"name": "화공 준비", "desc": "모든 공격이 12% 확률로 불을 붙입니다", "max": 2, "icon": "bolt"},
+	"crit": {"name": "일격필살", "desc": "치명타 확률 +8%p · 치명 피해 +50%", "max": 2, "icon": "sword2"},
+	"wall": {"name": "성벽 보수", "desc": "적 한도 +8", "max": 3, "icon": "gate"},
+	"heir": {"name": "명문가의 후예", "desc": "희귀 장수 1명이 병영에 들어옵니다", "max": 9, "icon": "crown"},
+	"chain": {"name": "연환계", "desc": "둔화·기절 지속 시간 +50%", "max": 1, "icon": "clock"},
+	"loot": {"name": "전리품", "desc": "진마다 금화 +25", "max": 3, "icon": "gift"},
+	"banner0": {"name": "촉의 깃발", "desc": "촉 결속을 셀 때 2명 더", "max": 1, "icon": "flag"},
+	"banner1": {"name": "위의 깃발", "desc": "위 결속을 셀 때 2명 더", "max": 1, "icon": "flag"},
+	"banner2": {"name": "오의 깃발", "desc": "오 결속을 셀 때 2명 더", "max": 1, "icon": "flag"},
+}
+
 # 도전 보스 (스스로 불러내는 보상 보스). sprite는 bosses.png의 행 번호
 const CHALLENGES := [
 	{"name": "산적 두목", "sprite": 6, "hp": 12.0, "gold": 60, "jade": 1, "cooldown": 60.0, "unlock": 1, "desc": "가볍게 잡는 군자금 보스"},
 	{"name": "남만 코끼리", "sprite": 7, "hp": 30.0, "gold": 0, "jade": 3, "cooldown": 90.0, "unlock": 6, "desc": "단단하지만 보옥을 준다"},
 	{"name": "비장 여포", "sprite": 8, "hp": 80.0, "gold": 0, "jade": 7, "cooldown": 150.0, "unlock": 11, "desc": "천하무쌍. 잡으면 보옥 대량"},
+	{"name": "올돌골 (연합)", "sprite": 4, "hp": 150.0, "gold": 80, "jade": 5, "cooldown": 180.0, "unlock": 8, "time": 90.0, "coop": true, "desc": "두 진영을 오가며 보상은 모두에게"},
 ]
 const CHALLENGE_TIME := 45.0
 
@@ -28,7 +100,7 @@ const CHALLENGE_TIME := 45.0
 const GAMBLES := [
 	{"name": "안흔함 점괘", "cost_jade": 1, "cost_gold": 0, "desc": "안흔함 장수 1명을 무작위로 부른다"},
 	{"name": "희귀 점괘", "cost_jade": 3, "cost_gold": 0, "desc": "희귀 장수 1명을 무작위로 부른다"},
-	{"name": "전설 점괘", "cost_jade": 12, "cost_gold": 0, "desc": "전설 장수(제갈량·사마의·육손) 중 1명"},
+	{"name": "전설 점괘", "cost_jade": 12, "cost_gold": 0, "desc": "전설 장수 9명 중 1명 (제갈량·방통·곽가·손책 등)"},
 	{"name": "군자금 점괘", "cost_jade": 0, "cost_gold": 30, "desc": "금화를 걸고 운을 시험한다. 크게 벌 수도, 날릴 수도."},
 ]
 
@@ -45,10 +117,12 @@ const MISSIONS := [
 	{"id": "legend", "name": "전설의 탄생", "desc": "전설 장수 보유", "kind": "rank", "need": 3, "gold": 0, "jade": 3},
 	{"id": "hidden", "name": "숨은 영웅", "desc": "히든 장수 보유", "kind": "rank", "need": 4, "gold": 0, "jade": 4},
 	{"id": "transcend", "name": "초월", "desc": "초월 장수 보유", "kind": "rank", "need": 5, "gold": 0, "jade": 6},
+	{"id": "awaken", "name": "각성", "desc": "초월 장수를 각성", "kind": "awaken", "need": 1, "gold": 0, "jade": 8},
 	{"id": "oath", "name": "도원결의", "desc": "유비·관우·장비 함께 보유", "kind": "names", "names": ["유비", "관우", "장비"], "gold": 0, "jade": 3},
 	{"id": "tigers", "name": "오호대장군", "desc": "관우·장비·조운·마초·황충", "kind": "names", "names": ["관우", "장비", "조운", "마초", "황충"], "gold": 0, "jade": 6},
 	{"id": "wei", "name": "위의 맹장", "desc": "하후돈·허저·전위·장료 보유", "kind": "names", "names": ["하후돈", "허저", "전위", "장료"], "gold": 0, "jade": 4},
 	{"id": "wu", "name": "강동의 호걸", "desc": "태사자·감녕·주태·능통 보유", "kind": "names", "names": ["태사자", "감녕", "주태", "능통"], "gold": 0, "jade": 4},
+	{"id": "dragon_phoenix", "name": "와룡봉추", "desc": "제갈량·방통 함께 보유", "kind": "names", "names": ["제갈량", "방통"], "gold": 0, "jade": 4},
 	{"id": "lords", "name": "삼국의 군주", "desc": "유비·조조·손권 함께 보유", "kind": "names", "names": ["유비", "조조", "손권"], "gold": 0, "jade": 5},
 	{"id": "kills500", "name": "백전노장", "desc": "적 500명 처치", "kind": "kills", "need": 500, "gold": 100, "jade": 0},
 	{"id": "kills2000", "name": "만부부당", "desc": "적 2000명 처치", "kind": "kills", "need": 2000, "gold": 0, "jade": 3},
@@ -58,6 +132,8 @@ const MISSIONS := [
 ]
 
 const TIPS := [
+	"남는 흔함 장수는 V로 병영에 보관하세요. 병영 장수도 조합 재료로 쓰입니다.",
+	"병영의 윤회단에 같은 등급 셋을 올려 돌리면 하나가 됩니다. 가끔 한 단계 위가 나옵니다.",
 	"같은 흔함 장수 3명은 안흔함으로, 다른 흔함 2~3명은 새 장수로 조합됩니다.",
 	"장수를 고르면 오른쪽 아래에 그 장수로 만들 수 있는 조합이 뜹니다.",
 	"보스는 제한 시간 안에 잡아야 합니다. 시간이 끝나면 성이 무너집니다.",
@@ -72,4 +148,6 @@ static func chapter(wave: int) -> Dictionary:
 	return CHAPTERS[chapter_index(wave)]
 
 static func chapter_index(wave: int) -> int:
+	if wave > 30:
+		return ((wave - 1) / 5) % CHAPTERS.size()   # 무한 진격: 장을 다시 돈다
 	return clampi((maxi(wave, 1) - 1) / 5, 0, CHAPTERS.size() - 1)

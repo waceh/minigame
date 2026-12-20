@@ -10,10 +10,10 @@ const H := 800.0
 const TOP_H := 44.0
 const BOT_Y := 604.0
 const WIN := Rect2(288, 66, 704, 478)
-const TABS := ["train", "gamble", "challenge", "mission", "book"]
-const TAB_NAMES := ["훈련", "점괘", "도전", "미션", "도감"]
-const TAB_ICONS := ["up", "dice", "skull", "scroll", "book"]
-const TAB_KEYS := ["U", "G", "C", "M", "B"]
+const TABS := ["train", "gamble", "challenge", "mission", "bench", "book"]
+const TAB_NAMES := ["훈련", "점괘", "도전", "미션", "병영", "도감"]
+const TAB_ICONS := ["up", "dice", "skull", "scroll", "people", "book"]
+const TAB_KEYS := ["U", "G", "C", "M", "K", "B"]
 const TRAIN_ICONS := ["sword", "sword2", "crown", "star"]
 const DIM := Color("b8aec8")
 const GREEN := Color("8cff9a")
@@ -22,6 +22,13 @@ const RED := Color("ff7a6a")
 var game
 var clock := 0.0
 var mouse := Vector2(-100, -100)
+var help_page := 0
+var boon_paused := false   # 혼자 할 때 카드를 고르는 동안 멈춰 둔다
+var boon_wait := 0.0
+var pings: Array = []      # [{q, t}] 미니맵에서 깜빡일 신호
+var run_peek: Dictionary = {}   # 이어할 판 (타이틀에서 1초마다 확인)
+var run_peek_t := -10.0
+var hint_t := 0.0
 var buttons: Array = []
 var hover_tip := ""
 var window := ""
@@ -35,11 +42,15 @@ var cards: Array = []
 var flash_col := Color(1, 1, 1, 0)
 var flash_t := 0.0
 var gamble_fx := {}
+var altar_fx := {}
 var result_t := 0.0
 var recipe_page := 0
 var shown_recipes: Array = []
 var tip_index := 0
 var _book_cache := {}
+var join_code := ""
+var url_checked := false
+var copied_t := 0.0
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -62,12 +73,12 @@ func on_result() -> void:
 	result_t = 0.0
 	window = ""
 
-func toast(text: String, col: Color = Color.WHITE) -> void:
+func toast(text: String, col: Color = Color.WHITE, life: float = 2.8) -> void:
 	for t in toasts:
 		if t.text == text:
 			t.t = 0.0
 			return
-	toasts.append({"text": text, "col": col, "t": 0.0, "life": 2.8})
+	toasts.append({"text": text, "col": col, "t": 0.0, "life": life})
 	if toasts.size() > 4:
 		toasts.pop_front()
 
@@ -94,7 +105,17 @@ func boss_banner(name: String, time: float) -> void:
 	add_banner({"kind": "big", "title": "적장 %s 출현!" % name, "sub": "%d초 안에 쓰러뜨리지 못하면 진영이 무너집니다" % int(time), "col": RED, "t": 0.0, "life": 2.6})
 
 func wave_banner(w: int) -> void:
-	add_banner({"kind": "wave", "title": "제 %d 진" % w, "sub": D.chapter(w).grunt + " 진격", "col": P.CREAM, "t": 0.0, "life": 1.4})
+	var sub: String = D.chapter(w).grunt + " 진격"
+	var tl := trait_line(w)
+	if tl != "":
+		sub += " · " + tl
+	add_banner({"kind": "wave", "title": "제 %d 진" % w, "sub": sub, "col": P.CREAM, "t": 0.0, "life": 1.8})
+
+static func trait_line(w: int) -> String:
+	var parts: Array = []
+	for t in D.wave_traits(w):
+		parts.append("%s %d%%" % [D.TRAITS[t[0]].name, int(round(float(t[1]) * 100))])
+	return " · ".join(parts)
 
 func gamble_result(win: int) -> void:
 	gamble_fx = {"win": win, "t": 0.0}
@@ -149,12 +170,17 @@ func on_key(event: InputEventKey) -> bool:
 	var k := event.physical_keycode
 	match game.state:
 		"title":
+			if title_page == "multi":
+				return multi_keys(event)
 			if title_page != "main":
 				if k == KEY_ESCAPE or k == KEY_BACKSPACE or (k == KEY_B and title_page == "book") or (k == KEY_H and title_page == "help"):
 					title_page = "main"
 					click()
 				elif title_page == "book":
 					book_keys(k)
+				elif title_page == "help" and (k == KEY_LEFT or k == KEY_RIGHT or k == KEY_E):
+					help_page = (help_page + (2 if k == KEY_LEFT else 1)) % 3
+					click()
 				return true
 			match k:
 				KEY_LEFT:
@@ -168,26 +194,42 @@ func on_key(event: InputEventKey) -> bool:
 					click()
 				KEY_ENTER, KEY_KP_ENTER, KEY_SPACE:
 					game.new_game(title_diff)
+				KEY_W:
+					activate("weekly", null, true)
+				KEY_C:
+					if not game.run_info().is_empty():
+						activate("resume", null, true)
 				KEY_B, KEY_TAB:
 					title_page = "book"
 					click()
 				KEY_H:
 					title_page = "help"
 					click()
+				KEY_M:
+					open_multi()
 			return true
 		"result":
 			if result_t < 0.6:
 				return true
 			match k:
 				KEY_ENTER, KEY_KP_ENTER, KEY_R, KEY_SPACE:
-					game.new_game(game.diff)
+					activate("retry", null, true)
+				KEY_E:
+					if not game.multi and game.result.get("won", false) and not game.result.get("endless", false):
+						activate("endless", null, true)
 				KEY_ESCAPE, KEY_T:
 					go_title()
 			return true
 		"play":
+			if window == "boon":
+				if k >= KEY_1 and k <= KEY_3:
+					activate("boon", k - KEY_1, true)
+				elif k == KEY_ESCAPE or k == KEY_T:
+					close_boons()
+				return true
 			if game.paused:
 				if k == KEY_P or k == KEY_ESCAPE:
-					game.toggle_pause()
+					game.issue(["pause"])
 				return true
 			match k:
 				KEY_ESCAPE:
@@ -202,10 +244,23 @@ func on_key(event: InputEventKey) -> bool:
 				KEY_C: toggle_window("challenge")
 				KEY_M: toggle_window("mission")
 				KEY_B, KEY_TAB: toggle_window("book")
+				KEY_K: toggle_window("bench")
+				KEY_T:
+					if game.offers.is_empty():
+						return false
+					open_boons()
+				KEY_V: game.bench_store_selected()
+				KEY_R:
+					if window == "bench":
+						spin_altar()
+					else:
+						return false
 				KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6:
 					var slot := k - KEY_1
 					if slot < shown_recipes.size():
-						game.craft(shown_recipes[slot])
+						game.issue(["craft", shown_recipes[slot], game.selected])
+					elif slot == 0 and int(game.unit_by_uid(game.selected).get("rank", 0)) == 5:
+						game.issue(["awaken", game.selected])
 				KEY_E:
 					recipe_page += 1
 				KEY_Q:
@@ -216,6 +271,41 @@ func on_key(event: InputEventKey) -> bool:
 					return false
 			return true
 	return false
+
+func open_multi() -> void:
+	title_page = "multi"
+	click()
+
+func multi_keys(event: InputEventKey) -> bool:
+	var k := event.physical_keycode
+	var net = game.net
+	if k == KEY_ESCAPE:
+		net.leave()
+		title_page = "main"
+		click()
+		return true
+	if net.state in ["idle", "closed"]:
+		if k == KEY_BACKSPACE:
+			join_code = join_code.substr(0, maxi(0, join_code.length() - 1))
+		elif k == KEY_ENTER or k == KEY_KP_ENTER:
+			if join_code.length() == 4:
+				net.join_room(join_code)
+		elif join_code.length() < 4:
+			var ch := ""
+			if k >= KEY_A and k <= KEY_Z:
+				ch = char(k)
+			elif k >= KEY_0 and k <= KEY_9:
+				ch = char(k)
+			if ch != "":
+				join_code += ch
+				click()
+	elif net.state == "lobby":
+		if k == KEY_ENTER or k == KEY_KP_ENTER:
+			if net.is_host():
+				net.start()
+		elif k >= KEY_1 and k <= KEY_3 and net.is_host():
+			net.set_diff(k - KEY_1)
+	return true
 
 func book_keys(k: int) -> bool:
 	var ids := book_ids(book_rank)
@@ -237,6 +327,67 @@ func book_keys(k: int) -> bool:
 			return false
 	book_id = ids[clampi(i, 0, ids.size() - 1)]
 	return true
+
+func ping(q: int, text: String) -> void:
+	toast("%dP %s · %s" % [q + 1, game.seat_names[q], text], SEAT_COLS[q])
+	pings.append({"q": q, "t": 0.0})
+	if game.sfx:
+		var was: bool = game.sfx.quiet
+		game.sfx.quiet = false
+		game.sfx.play("ping")
+		game.sfx.quiet = was
+
+# 처음 한 번만 뜨는 안내 (저장에 남는다). 한 번에 하나씩
+func hint(key: String, text: String) -> bool:
+	var seen: Dictionary = game.save.get("hints", {})
+	if seen.has(key):
+		return false
+	seen[key] = true
+	game.save["hints"] = seen
+	game.write_save()
+	toast("도움말 · " + text, Color("8cd8ff"), 6.0)
+	return true
+
+func check_hints() -> void:
+	"""지금 상황에 맞는 첫 안내 (0.5초마다, 앞의 안내가 사라진 뒤)"""
+	if game.state != "play" or game.spectating() or game.paused or window != "":
+		return
+	for t in toasts:
+		if String(t.text).begins_with("도움말"):
+			return
+	if not game.ready_map.is_empty() and hint("arrow", "머리 위 화살표를 누르면 바로 조합합니다"):
+		return
+	for t in D.wave_traits(game.wave):
+		var td: Dictionary = D.TRAITS[t[0]]
+		if hint("trait_" + String(t[0]), "%s: %s → %s" % [td.name, td.desc, td.tip]):
+			return
+	if game.synergy_tiers(game.synergy_counts()).max() > 0 and hint("synergy", "진영 결속 발동! 오른쪽 아래에서 단계를 확인하세요"):
+		return
+	if game.units.size() >= 40 and hint("full", "자리가 모자라면 V로 흔함 장수를 병영에 보관하세요"):
+		return
+	if game.wave >= 6 and game.goal_id() < 0:
+		hint("goal", "도감(B)에서 목표 장수를 정하면 필요한 재료를 따라갑니다")
+
+func on_offer() -> void:
+	toast("강화 카드가 도착했습니다 · T로 고르기", P.GOLD)
+	if not game.multi and window == "" and not game.paused:
+		open_boons()
+
+func open_boons() -> void:
+	if game.offers.is_empty():
+		return
+	window = "boon"
+	if not game.multi and not game.paused:
+		game.paused = true
+		boon_paused = true
+	click()
+
+func close_boons() -> void:
+	if window == "boon":
+		window = ""
+	if boon_paused:
+		game.paused = false
+		boon_paused = false
 
 func toggle_window(w: String) -> void:
 	window = "" if window == w else w
@@ -267,24 +418,81 @@ func activate(act: String, arg, on: bool) -> void:
 		"title_page":
 			title_page = String(arg)
 			click()
-		"summon": game.summon()
+		"summon": game.issue(["summon"])
 		"sell": game.sell_selected()
-		"stop": game.command_stop()
-		"hold": game.command_hold()
+		"stop": game.issue(["stop", game.selection.duplicate()])
+		"hold": game.issue(["hold", game.selection.duplicate()])
 		"attack": game.begin_attack_order()
-		"next": game.call_next_wave()
+		"next": game.issue(["next"])
 		"window": toggle_window(String(arg))
 		"close":
 			window = ""
 			if game.state == "title":
 				title_page = "main"
 			click()
-		"train": game.train(int(arg))
-		"gamble": game.gamble(int(arg))
+		"train": game.issue(["train", int(arg)])
+		"gamble": game.issue(["gamble", int(arg)])
 		"challenge":
-			if game.challenge(int(arg)):
+			if game.challenge_ready(int(arg)) and game.issue(["challenge", int(arg)]):
 				window = ""
-		"craft": game.craft(int(arg))
+		"craft": game.issue(["craft", int(arg), game.selected])
+		"boon":
+			if boon_wait > 0 or game.offers.is_empty():
+				return
+			if game.issue(["boon", int(arg)]) or game.multi:
+				boon_wait = 0.4
+				if game.offers.size() <= (1 if game.multi else 0):
+					close_boons()
+		"boon_open": open_boons()
+		"awaken": game.issue(["awaken", int(arg)])
+		"coop":
+			var kind: String = arg[0]
+			if kind == "gift":
+				if game.selected < 0:
+					game.notify("보낼 장수를 먼저 고르세요", true)
+				elif game.locked.has(game.selected):
+					game.notify("잠근 장수는 보내지 않습니다", true)
+				else:
+					game.issue(["gift", game.selected])
+			else:
+				game.issue([kind, int(arg[1])])
+			click()
+		"boon_later": close_boons()
+		"help_page":
+			help_page = (help_page + 1) % 3
+			click()
+		"goal":
+			game.set_goal(int(arg))
+			click()
+		"goal_open":
+			var grc := R.recipe_for(int(arg))
+			var gi: int = R.RECIPES.find(grc)
+			if gi >= 0 and game.can_craft(grc) and game.goal_progress < 1.0:
+				game.issue(["craft", gi, -1])
+			else:
+				book_rank = R.data(int(arg)).rank
+				book_id = int(arg)
+				window = "book"
+				click()
+		"lock":
+			game.toggle_lock()
+		"store": game.bench_store_selected()
+		"store_rank": game.issue(["store_rank", int(arg)])
+		"deploy": game.issue(["deploy", int(arg)])
+		"deploy_all": game.issue(["deploy_all"])
+		"altar":
+			if altar_busy():
+				return
+			if game.locked.has(int(arg)) and not game.altar.has(int(arg)):
+				game.notify("잠근 장수는 윤회단에 올리지 않습니다 (필드에서 L로 해제)", true)
+				return
+			game.issue(["altar", int(arg)])
+			click()
+		"altar_auto":
+			if not altar_busy():
+				game.issue(["altar_auto", game.locked.keys()])
+				click()
+		"spin": spin_altar()
 		"page":
 			recipe_page += 1
 			click()
@@ -298,16 +506,72 @@ func activate(act: String, arg, on: bool) -> void:
 		"book_id":
 			book_id = int(arg)
 			click()
-		"speed": game.toggle_speed()
-		"pause": game.toggle_pause()
+		"speed": game.issue(["speed"])
+		"pause": game.issue(["pause"])
 		"music": game.toggle_music()
-		"retry": game.new_game(game.diff)
+		"retry":
+			if game.multi:
+				if game.net.is_host():
+					game.net.start()
+			else:
+				game.new_game(game.diff)
 		"title": go_title()
+		"weekly": game.new_game(1, [], 0, true)
+		"option":
+			if arg == "music":
+				game.toggle_music()
+			else:
+				game.save[arg] = not game.save.get(arg, true)
+				game.write_save()
+			click()
+		"resume":
+			game.resume_run()
+			run_peek_t = -10.0
+		"endless":
+			game.continue_endless()
+		"multi": open_multi()
+		"mp_create": game.net.create_room()
+		"mp_join":
+			if join_code.length() == 4:
+				game.net.join_room(join_code)
+		"mp_leave":
+			game.net.leave()
+			click()
+		"mp_back":
+			game.net.leave()
+			title_page = "main"
+			click()
+		"mp_diff": game.net.set_diff(int(arg))
+		"mp_start": game.net.start()
+		"mp_copy":
+			if game.net.copy_link():
+				copied_t = 2.0
+				click()
+		"zoom": game.toggle_zoom()
+		"view":
+			game.view_seat(int(arg))
+			click()
 
 # ───────────── 갱신 ─────────────
 func _process(dt: float) -> void:
 	clock += dt
 	result_t += dt
+	copied_t = maxf(0.0, copied_t - dt)
+	boon_wait = maxf(0.0, boon_wait - dt)
+	hint_t -= dt
+	if hint_t <= 0:
+		hint_t = 0.5
+		check_hints()
+	for pg in pings:
+		pg.t += dt
+	pings = pings.filter(func(pg): return pg.t < 3.0)
+	if not url_checked and game and game.state == "title" and game.net:
+		url_checked = true
+		var code: String = game.net.url_room()
+		if code.length() == 4:
+			join_code = code
+			title_page = "multi"
+			game.net.join_room(code)
 	flash_t = maxf(0.0, flash_t - dt)
 	for t in toasts:
 		t.t += dt
@@ -319,6 +583,19 @@ func _process(dt: float) -> void:
 	for c in cards:
 		c.t += dt
 	cards = cards.filter(func(c): return c.t < c.life)
+	if not altar_fx.is_empty():
+		altar_fx.t += dt
+		if altar_fx.t >= 1.1 and not altar_fx.shown:
+			altar_fx.shown = true
+			if game.field:
+				game.field.summon_fx(game.SUMMON_POINT, int(altar_fx.rank))
+			if altar_fx.up:
+				flash(R.RANK_COLORS[int(altar_fx.rank)])
+				toast("윤회 대성공! %s %s" % [R.RANKS[int(altar_fx.rank)], R.data(int(altar_fx.id)).name], P.rank_color(int(altar_fx.rank)))
+			if game.sfx:
+				game.sfx.play("summon%d" % mini(int(altar_fx.rank), 5))
+		if altar_fx.t > 3.0:
+			altar_fx = {}
 	if not gamble_fx.is_empty():
 		gamble_fx.t += dt
 		if gamble_fx.t > 1.8:
@@ -439,6 +716,9 @@ func draw_title() -> void:
 	if title_page == "help":
 		draw_help()
 		return
+	if title_page == "multi":
+		draw_multi()
+		return
 	# 깃발 띠
 	for i in range(18):
 		var x := 20 + i * 72
@@ -467,12 +747,102 @@ func draw_title() -> void:
 		P.text_plain(self, Vector2(r.get_center().x, r.end.y - 34), rec, 20, ink if sel else DIM, 1)
 		key_hint(Vector2(r.end.x - 10, r.position.y + 10), str(i + 1))
 	label_button(Rect2(490, 528, 300, 64), "출 진", "gold", "start", null, "선택한 난이도로 시작 (Enter)", true, 36)
+	# 주간 도전 (왼쪽) · 이어하기 (오른쪽)
+	var wk: int = game.current_week()
+	var wm: Dictionary = D.WEEKLY[wk % D.WEEKLY.size()]
+	var wrec: Dictionary = game.save.get("weekly", {})
+	var wbest := int(wrec.get("best", 0)) if int(wrec.get("week", -1)) == wk else 0
+	var wtip := "주간 도전 (W) · %s\n%s\n보통 난이도 · 이번 주 모두 같은 규칙과 시작\n이번 주 기록: %s" % [wm.name, wm.desc, ("평정!" if wrec.get("won", false) and int(wrec.get("week", -1)) == wk else ("%d진" % wbest if wbest > 0 else "없음"))]
+	var wr := Rect2(170, 528, 300, 64)
+	button_box(wr, "jade", "weekly", null, wtip)
+	P.text(self, Vector2(wr.get_center().x, wr.position.y + 4), "주간 도전", 24, P.CREAM, 1)
+	P.text_plain(self, Vector2(wr.get_center().x, wr.position.y + 34), wm.name + (" · %d진" % wbest if wbest > 0 else ""), 20, Color("8cffc0"), 1)
+	if clock - run_peek_t > 1.0:
+		run_peek_t = clock
+		run_peek = game.run_info()
+	if not run_peek.is_empty():
+		var rr := Rect2(810, 528, 300, 64)
+		var rname: String = D.DIFFS[int(run_peek.diff)].name if int(run_peek.get("week_mod", -1)) < 0 else "주간"
+		button_box(rr, "lacquer", "resume", null, "그만둔 판을 이어 합니다 (C)\n%s · 제%d진 · 부대 %d" % [rname, int(run_peek.wave), (run_peek.get("s_units", []) as Array).size()])
+		P.text(self, Vector2(rr.get_center().x, rr.position.y + 4), "이어하기", 24, P.CREAM, 1)
+		P.text_plain(self, Vector2(rr.get_center().x, rr.position.y + 34), "%s · 제%d진%s" % [rname, int(run_peek.wave), " · 무한" if run_peek.get("endless", false) else ""], 20, P.GOLD, 1)
 	var found_n: int = game.save.found.size()
-	label_button(Rect2(370, 610, 170, 48), "도감 %d/%d" % [found_n, R.DATA.size()], "lacquer", "title_page", "book", "장수와 조합법 (B)", true, 20)
-	label_button(Rect2(555, 610, 170, 48), "도움말", "lacquer", "title_page", "help", "규칙과 조작 (H)", true, 20)
-	label_button(Rect2(740, 610, 170, 48), "음악 " + ("켜짐" if game.save.get("music", true) else "꺼짐"), "lacquer", "music", null, "배경 음악 켜고 끄기", true, 20)
+	label_button(Rect2(277, 610, 170, 48), "멀티 · 2인", "jade", "multi", null, "친구와 함께 (M)\n두 사람이 나란히 붙은 진영을 함께 지킵니다", true, 20)
+	label_button(Rect2(462, 610, 170, 48), "도감 %d/%d" % [found_n, R.DATA.size()], "lacquer", "title_page", "book", "장수와 조합법 (B)", true, 20)
+	label_button(Rect2(647, 610, 170, 48), "도움말", "lacquer", "title_page", "help", "규칙과 조작 (H)", true, 20)
+	label_button(Rect2(832, 610, 170, 48), "음악 " + ("켜짐" if game.save.get("music", true) else "꺼짐"), "lacquer", "music", null, "배경 음악 켜고 끄기", true, 20)
 	P.text_plain(self, Vector2(640, 680), "판 %d회  ·  누적 처치 %s  ·  ← → 난이도  ·  Enter 출진" % [int(game.save.games), fmt_num(float(game.save.kills))], 20, DIM, 1)
 	P.text(self, Vector2(640, 740), D.TIPS[tip_index], 20, Color("e8dcc0"), 1)
+
+func draw_multi() -> void:
+	var net = game.net
+	var r := Rect2(240, 60, 800, 660)
+	P.panel(self, r, "lacquer")
+	P.text(self, Vector2(640, r.position.y + 20), "함께 지키기 · 2인", 36, P.GOLD, 1)
+	P.text_plain(self, Vector2(640, r.position.y + 74), "두 진영이 나란히 붙어 있고, 내 칸을 한 바퀴 돈 적은 옆 사람 칸으로 넘어갑니다.", 20, P.CREAM, 1)
+	P.text_plain(self, Vector2(640, r.position.y + 98), "적 한도와 적장 시간은 모두가 함께 짊어집니다. 적장 보상은 모두에게.", 20, DIM, 1)
+	var c := Rect2(r.position.x + 40, r.position.y + 140, r.size.x - 80, 420)
+	match String(net.state):
+		"idle", "closed":
+			P.text(self, Vector2(640, c.position.y + 10), "내 이름 · " + net.my_name, 24, P.CREAM, 1)
+			label_button(Rect2(c.position.x + 40, c.position.y + 70, 300, 120), "방 만들기", "gold", "mp_create", null, "새 방을 만들고 코드를 친구에게 알려 주세요", true, 36)
+			var jr := Rect2(c.end.x - 340, c.position.y + 70, 300, 120)
+			P.panel(self, jr, "night", 1.0)
+			P.text_plain(self, Vector2(jr.get_center().x, jr.position.y + 10), "방 코드 입력", 20, DIM, 1)
+			for i in range(4):
+				var cr := Rect2(jr.position.x + 34 + i * 60, jr.position.y + 40, 50, 60)
+				draw_rect(cr, Color("1a1424"))
+				draw_rect(cr, P.GOLD if i == join_code.length() and int(clock * 2) % 2 == 0 else Color("4a4068"), false, 2.0)
+				if i < join_code.length():
+					P.text(self, Vector2(cr.get_center().x, cr.position.y + 8), join_code[i], 36, P.CREAM, 1)
+			label_button(Rect2(jr.position.x, jr.end.y + 12, jr.size.x, 52), "참가하기 (Enter)", "jade", "mp_join", null, "코드 4자리를 키보드로 입력하세요", join_code.length() == 4, 24)
+			if net.error != "":
+				P.text(self, Vector2(640, c.position.y + 290), net.error, 24, RED, 1)
+				if net.server_url() == "":
+					P.text_plain(self, Vector2(640, c.position.y + 326), "중계 서버를 배포한 뒤 web/index.html의 TK_SERVER에 주소를 넣어 주세요", 20, DIM, 1)
+			P.text_plain(self, Vector2(640, c.end.y - 24), "친구가 보낸 링크로 들어오면 코드가 자동으로 들어갑니다", 20, DIM, 1)
+		"connecting":
+			P.text(self, Vector2(640, c.position.y + 150), "연결 중" + ".".repeat(int(clock * 3) % 4), 36, P.CREAM, 1)
+			label_button(Rect2(540, c.position.y + 240, 200, 52), "취소", "dark", "mp_leave", null, "", true, 24)
+		"lobby", "game":
+			P.text_plain(self, Vector2(c.position.x, c.position.y), "방 코드", 20, DIM)
+			P.text(self, Vector2(c.position.x, c.position.y + 20), net.room, 48, P.GOLD)
+			label_button(Rect2(c.position.x + 170, c.position.y + 26, 180, 44), "링크 복사됨!" if copied_t > 0 else "초대 링크 복사", "dark", "mp_copy", null, "이 링크로 들어오면 바로 이 방에 참가합니다", true, 20)
+			# 두 자리
+			for q in range(game.MAX_SEATS):
+				var sr := Rect2(c.position.x + (q % 2) * 362, c.position.y + 120, 356, 140)
+				var who: Dictionary = {}
+				for pl in net.players:
+					if int(pl.seat) == q:
+						who = pl
+				if who.is_empty():
+					draw_rect(sr, Color("1a1424"))
+					draw_rect(sr, Color("3a3050"), false, 2.0)
+					P.text_plain(self, sr.get_center() - Vector2(0, 12), "빈 자리", 20, Color("6a6480"), 1)
+					continue
+				var mine: bool = q == net.seat
+				P.panel(self, sr, "jade" if mine else "night", 1.0, false)
+				var ids := [0, 3, 6, 9]
+				unit_frame_box(Rect2(sr.position + Vector2(12, 30), Vector2(80, 80)), ids[q], 3)
+				P.text(self, sr.position + Vector2(108, 34), "%dP  %s" % [q + 1, String(who.name)], 24, P.CREAM)
+				var tag := ""
+				if bool(who.get("host", false)):
+					tag = "방장"
+				if mine:
+					tag += (" · " if tag != "" else "") + "나"
+				P.text_plain(self, sr.position + Vector2(108, 72), tag, 20, P.GOLD)
+			# 난이도
+			var host: bool = net.is_host()
+			P.text_plain(self, Vector2(c.position.x, c.position.y + 334), "난이도", 20, DIM)
+			for i in range(3):
+				var dr := Rect2(c.position.x + 76 + i * 128, c.position.y + 324, 120, 44)
+				var on: bool = i == net.diff
+				button_box(dr, "gold" if on else "dark", "mp_diff", i, "방장만 바꿀 수 있습니다 (%d)" % (i + 1), host)
+				P.text(self, Vector2(dr.get_center().x, dr.position.y + 9), D.DIFFS[i].name, 20, Color("3a1a08") if on else P.CREAM, 1, Color(0, 0, 0, 0) if on else P.INK)
+			label_button(Rect2(c.end.x - 220, c.position.y + 316, 220, 60), "출진 (Enter)" if host else "방장 대기 중", "gold" if host else "gray", "mp_start", null, "모두 모이면 시작하세요", host, 24)
+			if net.error != "":
+				P.text(self, Vector2(640, c.end.y - 30), net.error, 20, RED, 1)
+	label_button(Rect2(540, r.end.y - 70, 200, 50), "돌아가기", "lacquer", "mp_back", null, "Esc", true, 24)
 
 func draw_parade(base: Vector2) -> void:
 	# 타이틀 위를 지나가는 장수 행렬
@@ -491,33 +861,53 @@ func draw_help() -> void:
 	P.text(self, Vector2(640, r.position.y + 20), "난세의 수호자 · 전투 교본", 36, Color("5a2a12"), 1, Color("fff0c8"))
 	var ink := Color("3a2a1e")
 	var y := r.position.y + 84
-	var lines := [
+	var lines1 := [
 		["규칙", "적은 진영 둘레의 길을 끝없이 돕니다. 살아 있는 적이 한도(입문 100 · 보통 80 · 난세 70)에 닿으면 패배. 5진마다 적장이 나오고, 제한 시간 안에 쓰러뜨려야 합니다. 30진의 동탁을 잡으면 천하 평정."],
 		["소환", "Space 또는 소환 버튼 · 20금. 흔함 80% · 안흔함 17% · 희귀 3%. 훈련의 '소환 운'으로 확률이 오릅니다."],
 		["조합", "장수를 고르면 오른쪽 아래에 그 장수로 만드는 조합이 뜹니다. 아무도 안 고르면 지금 가능한 조합이 모두 보입니다. 숫자키 1~6으로 바로 조합."],
 		["등급", "흔함 → 안흔함 → 희귀 → 전설 → 히든 → 초월. 희귀 이상은 기력이 차면 고유 기술을 씁니다."],
 		["자원", "금화: 처치·진 보상·판매. 보옥: 적장·도전 보스·미션 보상. 보옥으로 점괘를 쳐 높은 등급을 부릅니다."],
 		["명령", "좌클릭 선택 · 드래그 범위 선택 · 더블클릭 같은 장수 모두 · 우클릭 이동/집중 공격 · A 공격 이동 · H 사수 · S 정지 · Del 판매"],
-		["창", "U 훈련 · G 점괘 · C 도전 · M 미션 · B 도감 · N 다음 진 조기 호출 · F 배속 · P 일시정지 · Q 음악"],
 	]
+	var lines2 := [
+		["창", "U 훈련 · G 점괘 · C 도전 · M 미션 · K 병영 · B 도감 · V 보관 · T 강화 카드 · L 잠금 · N 다음 진 · F 배속 · P 일시정지 · Q 음악"],
+		["병종", "방패병은 원거리 피해 절반, 기병은 빠르고 둔화가 안 들음, 주술사는 주변 적 회복(먼저 잡기), 거한은 매우 단단하고 기절하지 않음. 화면 위쪽에 다음 진 구성이 미리 뜹니다."],
+		["결속", "필드의 희귀 이상, 서로 다른 같은 진영 장수 3·5·7명이면 그 진영 장수가 강해집니다. 촉 공격 속도 · 위 적장·정예 피해 · 오 치명타."],
+		["편의", "조합 가능한 장수 머리 위 화살표를 누르면 바로 조합. 도감에서 '목표'를 정하면 필요한 재료가 왼쪽 위에 보입니다. L 잠금 · 귀한 장수는 두 번 눌러야 팝니다."],
+	]
+	var lines3 := [
+		["카드", "3·8·13·18·23·28진이 시작될 때 강화 카드 셋 중 하나를 고릅니다(T). 공격력, 소환 비용, 치명타, 적 한도, 진영 깃발 같은 18종. 혼자 할 때는 고르는 동안 멈춥니다."],
+		["각성", "초월 장수를 고르면 오른쪽 아래에 각성이 뜹니다. 같은 진영 전설 1명 + 보옥 15로 공격력 ×1.6 · 기력 충전 +30%. 한 번만."],
+		["모드", "이어하기: 혼자 하던 판은 진마다 저장되어 타이틀에서 이어 합니다(C). 무한 진격: 평정 뒤 E로 31진부터 끝없이. 주간 도전(W): 주마다 바뀌는 규칙."],
+		["멀티", "두 사람이 나란히 붙은 진영을 지킵니다. 내 칸을 한 바퀴 돈 적은 옆 사람 칸으로 넘어갑니다. 미니맵·F1/F2로 상대 진영 보기, Z 두 칸 보기. 미니맵 아래에서 금화·장수 보내기와 신호, 도전 창에 연합 보스."],
+	]
+	var pages := [lines1, lines2, lines3]
+	var lines: Array = pages[help_page % pages.size()]
 	for l in lines:
 		P.text_plain(self, Vector2(r.position.x + 40, y), l[0], 24, Color("8a2a1a"))
 		var h := P.wrap(self, Vector2(r.position.x + 130, y + 2), l[1], r.size.x - 180, 20, ink, 26)
 		y += maxf(h, 28) + 12
-	label_button(Rect2(540, r.end.y - 74, 200, 52), "돌아가기", "lacquer", "close", null, "Esc", true, 24)
+	label_button(Rect2(430, r.end.y - 74, 200, 52), "돌아가기", "lacquer", "close", null, "Esc", true, 24)
+	label_button(Rect2(650, r.end.y - 74, 200, 52), "%d / 3 쪽 ▶" % (help_page + 1), "dark", "help_page", null, "다음 쪽 (← →)", true, 24)
 
 # ───────────── 전투 화면 ─────────────
 func draw_play() -> void:
 	draw_danger()
 	draw_field_overlays()
+	draw_goal()
+	draw_next_wave()
+	draw_synergy()
 	draw_top()
 	draw_bottom()
 	draw_cards()
+	draw_offer_button()
 	draw_toasts()
-	if window != "":
+	if window == "boon":
+		draw_boons()
+	elif window != "":
 		draw_window()
 	draw_banner()
-	if game.paused:
+	if game.paused and window != "boon":
 		draw_pause()
 
 func draw_danger() -> void:
@@ -535,7 +925,155 @@ func draw_danger() -> void:
 		draw_rect(Rect2(0, fy + i * 6, W, 6), cc)
 		draw_rect(Rect2(0, BOT_Y - 6 - i * 6, W, 6), cc)
 
+const SEAT_COLS := [Color("8cff9a"), Color("7ab8ff"), Color("ffb86a"), Color("e08aff")]
+
+func draw_quadrants() -> void:
+	if not game.multi:
+		return
+	if game.zoom:
+		draw_minimap()
+		return
+	# 나란히 보기: 위아래 남는 띠
+	var fy: float = game.FIELD_Y
+	draw_rect(Rect2(0, fy, W, 140), Color("17121f"))
+	draw_rect(Rect2(0, fy + 420, W, 140), Color("17121f"))
+	P.text_plain(self, Vector2(640, fy + 104), "내 칸을 한 바퀴 돈 적은 옆 칸으로 넘어갑니다 →", 20, DIM, 1)
+	P.text_plain(self, Vector2(640, fy + 436), "Z · 내 진영 크게    /    상대 칸 클릭 · 그 진영 보기", 20, DIM, 1)
+	for q in range(game.MAX_SEATS):
+		var r: Rect2 = game.quad_rect(q)
+		if not game.active.has(q):
+			draw_rect(r, Color("120e18"))
+			P.text_plain(self, r.get_center() - Vector2(0, 12), "빈 자리", 20, Color("4a4460"), 1)
+			continue
+		var mine: bool = q == game.local_seat
+		if not mine:
+			btn(r, "view", q, "%dP %s 진영 크게 보기 (F%d)" % [q + 1, game.seat_names[q], q + 1])
+		var col: Color = SEAT_COLS[q] if mine else Color("4a4068")
+		draw_rect(r.grow(-1), Color(col.r, col.g, col.b, 0.9 if mine else 0.6), false, 2.0)
+		var label := "%dP %s" % [q + 1, game.seat_names[q]]
+		var su: Array = game.seat_units(q)
+		var info := "  병력 %d" % su.size()
+		var lw := P.width(label, 20) + P.width(info, 20) + 16
+		draw_rect(Rect2(r.position + Vector2(2, 2), Vector2(lw, 24)), Color(0.06, 0.04, 0.1, 0.8))
+		P.text_plain(self, r.position + Vector2(8, 1), label, 20, SEAT_COLS[q])
+		P.text_plain(self, r.position + Vector2(8 + P.width(label, 20), 1), info, 20, DIM)
+		var n := quad_enemies(q)
+		var es := "적 %d" % n
+		draw_rect(Rect2(r.end.x - P.width(es, 20) - 14, r.position.y + 2, P.width(es, 20) + 12, 24), Color(0.06, 0.04, 0.1, 0.8))
+		P.text_plain(self, Vector2(r.end.x - 8, r.position.y + 1), es, 20, Color("ff9a8a") if n > 30 else DIM, 2)
+		if mine:
+			label_button(Rect2(r.end.x - 120, r.end.y - 36, 112, 30), "확대 Z", "dark", "zoom", null, "내 진영만 크게 보기 (Z)", true, 20)
+
+func quad_enemies(q: int) -> int:
+	var n := 0
+	for e in game.enemies:
+		if e.get("q", 0) == q and not e.dead:
+			n += 1
+	return n
+
+func draw_minimap() -> void:
+	"""오른쪽 위 미니맵: 네 진영의 장수(자리 색)와 적(빨강). 누르면 그 진영을 크게 본다"""
+	var mm := Rect2(W - 306, TOP_H + 6, 298, 72)
+	draw_rect(mm, Color(0.06, 0.04, 0.1, 0.88))
+	draw_rect(mm, Color("4a4068"), false, 2.0)
+	var qs := Vector2(143, 64)
+	var per_cap: float = float(game.enemy_cap()) / maxf(1.0, game.active.size())
+	var incoming := 0
+	var ring_prev := -1
+	for q in game.active:
+		if game.next_seat(q) == game.local_seat and q != game.local_seat:
+			ring_prev = q
+	for q in range(game.MAX_SEATS):
+		var qr := Rect2(mm.position + Vector2(4 + (q % 2) * (qs.x + 4), 4 + (q / 2) * (qs.y + 4)), qs)
+		if not game.active.has(q):
+			draw_rect(qr, Color("120e18"))
+			continue
+		btn(qr, "view", q, "%dP %s 진영 보기 (F%d)%s" % [q + 1, game.seat_names[q], q + 1, "" if q != game.local_seat else "\n내 진영"])
+		draw_rect(qr, Color("2e4a26"))
+		var k := Vector2(qs.x / 1280.0, qs.y / 560.0)
+		var path := Rect2(qr.position + Vector2(game.PL, game.PT) * k, Vector2(game.PR - game.PL, game.PB - game.PT) * k)
+		draw_rect(path, Color("a8885a"), false, 2.0)
+		for u in game.seat_units(q):
+			var up: Vector2 = qr.position + u.pos * k
+			var us := 3.0 if u.rank < 3 else 5.0
+			draw_rect(Rect2(up.round() - Vector2(us, us) * 0.5, Vector2(us, us)), SEAT_COLS[q])
+		var n := 0
+		for e in game.enemies:
+			if e.dead or e.get("q", 0) != q:
+				continue
+			n += 1
+			var ep: Vector2 = (qr.position + e.pos * k).round()
+			var near: bool = e.kind != "side" and e.d > game.ENTRY + game.LOOP - 260
+			if near and q == ring_prev:
+				incoming += 1
+			if e.kind == "boss":
+				var c := Color("ffd23a") if int(clock * 6) % 2 == 0 else Color("ff5a4a")
+				draw_rect(Rect2(ep - Vector2(3, 3), Vector2(7, 7)), c)
+			elif e.kind == "side":
+				draw_rect(Rect2(ep - Vector2(2, 2), Vector2(5, 5)), Color("ffb84a"))
+			else:
+				var ec := Color("ff4a3a")
+				if near and int(clock * 6) % 2 == 0:
+					ec = Color("ffe066")
+				draw_rect(Rect2(ep - Vector2(1, 1), Vector2(3, 3)), ec)
+		# 적이 많이 쌓인 진영은 빨갛게
+		if n >= per_cap * 0.6 and int(clock * 3) % 2 == 0:
+			draw_rect(qr, Color(1, 0.2, 0.15, 0.25))
+			draw_rect(qr, Color("ff5a4a"), false, 2.0)
+		for pg in pings:
+			if int(pg.q) == q and int(pg.t * 4) % 2 == 0:
+				draw_rect(qr.grow(3), SEAT_COLS[q], false, 3.0)
+		if q == game.view_q:
+			draw_rect(qr.grow(1), Color.WHITE, false, 2.0)
+		elif q == game.local_seat:
+			draw_rect(qr.grow(1), SEAT_COLS[q], false, 1.0)
+		var tag := "%dP" % (q + 1)
+		draw_rect(Rect2(qr.end - Vector2(P.width(tag, 20) + 6, 22), Vector2(P.width(tag, 20) + 6, 22)), Color(0.06, 0.04, 0.1, 0.75))
+		P.text_plain(self, Vector2(qr.end.x - 3, qr.end.y - 24), tag, 20, SEAT_COLS[q], 2)
+	# 아래 줄: 넘어올 적 경고와 네 칸 보기
+	var y := mm.end.y + 4
+	label_button(Rect2(mm.end.x - 104, y, 104, 30), "두 칸 Z", "dark", "zoom", null, "두 진영을 한 화면에 (Z)", true, 20)
+	if incoming > 0:
+		var txt := "곧 넘어옴 %d" % incoming
+		var tw := P.width(txt, 20) + 12
+		var bx := mm.end.x - 110 - tw
+		draw_rect(Rect2(bx, y, tw, 30), Color(0.3, 0.08, 0.05, 0.85) if int(clock * 4) % 2 == 0 else Color(0.06, 0.04, 0.1, 0.85))
+		P.text_plain(self, Vector2(bx + 6, y + 3), txt, 20, Color("ffb06a"))
+	# 함께하기: 금화 · 장수 보내기와 신호
+	if game.active.size() > 1:
+		var y2 := y + 34
+		var pq: int = game.partner()
+		var row := [
+			["give", 50, "gold", "50", "%s에게 금화 50을 보냅니다" % game.seat_names[pq]],
+			["gift", null, "gift", "장수", "고른 장수를 %s의 병영으로 보냅니다" % game.seat_names[pq]],
+			["ping", 0, "", "도와줘", "신호: 도와줘!"],
+			["ping", 1, "", "좋아!", "신호: 좋아!"],
+		]
+		for i in range(row.size()):
+			var it: Array = row[i]
+			var br := Rect2(mm.position.x + i * 75, y2, 72, 30)
+			button_box(br, "dark", "coop", [it[0], it[1]], it[4])
+			var tw: float = P.width(it[3], 20) + (16 if it[2] != "" else 0)
+			var tx: float = round(br.get_center().x - tw * 0.5)
+			if it[2] != "":
+				P.icon(self, it[2], Vector2(tx, br.position.y + 9), 1)
+				tx += 16
+			P.text_plain(self, Vector2(tx, br.position.y + 3), it[3], 20, P.CREAM)
+	# 지금 보는 진영 이름 / 구경 중 안내
+	var vq: int = game.view_q
+	var label := "%dP %s" % [vq + 1, game.seat_names[vq]]
+	draw_rect(Rect2(6, TOP_H + 6, P.width(label, 20) + 12, 26), Color(0.06, 0.04, 0.1, 0.8))
+	P.text_plain(self, Vector2(12, TOP_H + 7), label, 20, SEAT_COLS[vq])
+	if game.spectating():
+		var msg := "%s의 진영을 보는 중 · 내 진영은 F%d · Esc · 미니맵" % [game.seat_names[vq], game.local_seat + 1]
+		var mw := P.width(msg, 20) + 24
+		var br := Rect2(640 - mw * 0.5, BOT_Y - 44, mw, 34)
+		btn(br, "view", game.local_seat, "내 진영으로")
+		P.panel(self, br, "night", 0.92, false)
+		P.text_plain(self, Vector2(640, br.position.y + 5), msg, 20, P.GOLD, 1)
+
 func draw_field_overlays() -> void:
+	draw_quadrants()
 	# 적장 체력
 	var boss: Dictionary = game.enemy_by_uid(game.boss_uid)
 	if not boss.is_empty():
@@ -561,14 +1099,219 @@ func draw_field_overlays() -> void:
 	if n >= cap * 0.8 and int(clock * 3) % 2 == 0:
 		P.text(self, Vector2(640, 110 if boss.is_empty() else 112), "위험! 적 %d / %d" % [n, cap], 36, RED, 1)
 
+# 목표 장수: 필요한 재료와 진행도 (왼쪽 위, 마우스를 올리면 자세히)
+func draw_goal() -> void:
+	var g: int = game.goal_id()
+	if g < 0 or not R.DATA.has(g) or game.spectating() or (game.multi and not game.zoom):
+		return
+	var rank: int = R.data(g).rank
+	var rows: Array = game.goal_rows
+	var mains: Array = rows.filter(func(rw): return int(rw[1]) == 1)
+	var done: bool = game.goal_progress >= 1.0
+	var rc := R.recipe_for(g)
+	var idx: int = R.RECIPES.find(rc)
+	var can: bool = not done and idx >= 0 and game.can_craft(rc)
+	var y: float = TOP_H + 6 + (34 if game.multi else 0)
+	var r := Rect2(6, y, 236, 56)
+	var tip := "" if not done else "목표 %s 보유 중" % R.title(g)
+	var hot := btn(r, "goal_open", g, tip)
+	draw_rect(r, Color(0.07, 0.05, 0.11, 0.8))
+	var rc_col := P.rank_color(rank)
+	var edge := P.GOLD if can else Color(rc_col.r, rc_col.g, rc_col.b, 0.55)
+	if can:
+		edge.a = 0.55 + 0.45 * sin(clock * 6)
+	draw_rect(r, edge, false, 2.0)
+	unit_frame_box(Rect2(r.position + Vector2(6, 6), Vector2(40, 40)), g, rank)
+	P.icon(self, "pin", r.position + Vector2(36, 2), 1)
+	P.text(self, r.position + Vector2(54, 0), R.data(g).name, 20, rc_col)
+	btn(Rect2(r.end.x - 24, r.position.y + 2, 22, 22), "goal", g, "목표 해제")
+	P.text_plain(self, Vector2(r.end.x - 13, r.position.y - 1), "×", 20, DIM, 1)
+	var status := "보유 중" if done else ("조합!" if can else "%d%%" % int(game.goal_progress * 100))
+	P.text_plain(self, Vector2(r.end.x - 28, r.position.y + 1), status, 20, GREEN if done or can else P.CREAM, 2)
+	# 재료 아이콘 한 줄
+	var mx := r.position.x + 54
+	for rw in mains:
+		var ok: bool = int(rw[2]) >= int(rw[3])
+		var mr := Rect2(mx, r.position.y + 28, 22, 22)
+		unit_frame_box(mr, rw[0], R.data(rw[0]).rank, Color.WHITE if ok or done else Color(0.4, 0.37, 0.46))
+		if ok or done:
+			draw_rect(Rect2(mr.end.x - 7, mr.end.y - 7, 7, 7), P.INK)
+			draw_rect(Rect2(mr.end.x - 6, mr.end.y - 6, 5, 5), GREEN)
+		if int(rw[3]) > 1:
+			P.text_plain(self, Vector2(mr.end.x + 2, mr.position.y), "%d/%d" % [rw[2], rw[3]], 20, GREEN if ok else Color("ff8a7a"))
+			mx += P.width("%d/%d" % [rw[2], rw[3]], 20) + 4
+		mx += 26
+	if not done:
+		draw_rect(Rect2(r.position.x + 2, r.end.y - 4, r.size.x - 4, 2), Color(0, 0, 0, 0.5))
+		draw_rect(Rect2(r.position.x + 2, r.end.y - 4, round((r.size.x - 4) * game.goal_progress), 2), GREEN if can else P.GOLD)
+	if not hot or done:
+		return
+	# 자세히: 재료마다 줄, 없는 재료는 그 재료의 재료까지
+	var d := Rect2(r.position.x, r.end.y + 2, 300, 30 + mains.size() * 26)
+	P.panel(self, d, "night", 0.96, false)
+	P.text_plain(self, d.position + Vector2(10, 2), "클릭: %s" % ("지금 조합" if can else "도감에서 보기"), 20, GREEN if can else DIM)
+	var ry := d.position.y + 28
+	var i := 0
+	while i < rows.size():
+		var rw: Array = rows[i]
+		i += 1
+		if int(rw[1]) != 1:
+			continue
+		var mid: int = rw[0]
+		var ok2: bool = int(rw[2]) >= int(rw[3])
+		var mrank: int = R.data(mid).rank
+		unit_frame_box(Rect2(d.position.x + 8, ry, 22, 22), mid, mrank, Color.WHITE if ok2 else Color(0.45, 0.42, 0.5))
+		P.text_plain(self, Vector2(d.position.x + 36, ry - 1), R.title(mid), 20, P.rank_color(mrank) if ok2 else Color("8a8498"))
+		P.text_plain(self, Vector2(d.end.x - 8, ry - 1), "%d/%d" % [rw[2], rw[3]], 20, GREEN if ok2 else Color("ff8a7a"), 2)
+		var subs: Array = []
+		while i < rows.size() and int(rows[i][1]) == 2:
+			subs.append(rows[i])
+			i += 1
+		var sx := d.end.x - 44 - subs.size() * 20
+		for sb in subs:
+			var sok: bool = int(sb[2]) >= int(sb[3])
+			unit_frame_box(Rect2(sx, ry + 3, 18, 18), sb[0], R.data(sb[0]).rank, Color.WHITE if sok else Color(0.3, 0.28, 0.36))
+			sx += 20
+		ry += 26
+
+# 강화 카드
+func draw_offer_button() -> void:
+	if game.offers.is_empty() or window == "boon" or game.spectating():
+		return
+	var r := Rect2(640 - 130, BOT_Y - 46, 260, 40)
+	var pulse := 0.5 + 0.5 * sin(clock * 5)
+	button_box(r, "gold", "boon_open", null, "강화 카드 셋 중 하나를 고릅니다 (T)")
+	draw_rect(r.grow(2), Color(1, 0.9, 0.5, 0.3 + 0.5 * pulse), false, 2.0)
+	P.icon(self, "card", r.position + Vector2(12, 8), 2)
+	P.text(self, r.position + Vector2(r.size.x * 0.5 + 12, 6), "강화 카드 고르기" + (" ×%d" % game.offers.size() if game.offers.size() > 1 else ""), 20, Color("3a1a08"), 1, Color(0, 0, 0, 0))
+	key_hint(Vector2(r.end.x - 4, r.position.y + 4), "T")
+
+func draw_boons() -> void:
+	if game.offers.is_empty():
+		close_boons()
+		return
+	draw_rect(Rect2(0, 0, W, H), Color(0.04, 0.03, 0.07, 0.8))
+	btn(Rect2(0, 0, W, H), "noop", null, "")
+	P.text(self, Vector2(640, 92), "강화 카드", 36, P.GOLD, 1)
+	var sub := "하나를 고르세요 · 이번 판 내내 유지됩니다" + ("" if game.multi else " (고르는 동안 멈춤)")
+	if game.offers.size() > 1:
+		sub += " · 남은 묶음 %d" % (game.offers.size() - 1)
+	P.text_plain(self, Vector2(640, 138), sub, 20, P.CREAM, 1)
+	var hand: Array = game.offers[0]
+	for i in range(hand.size()):
+		var id: String = hand[i]
+		var b: Dictionary = D.BOONS[id]
+		var r := Rect2(640 - 405 + i * 280, 176, 250, 330)
+		var hot := btn(r, "boon", i, "")
+		var lift := -6.0 if hot else 0.0
+		r.position.y += lift
+		P.panel(self, r, "paper", 1.0)
+		if hot:
+			draw_rect(r.grow(3), P.GOLD, false, 3.0)
+		var ic := Rect2(r.get_center().x - 40, r.position.y + 30, 80, 80)
+		draw_rect(ic, Color("3a2a1e"))
+		draw_rect(ic.grow(-4), Color("5a3a2a"))
+		P.icon(self, b.icon, ic.position + Vector2(10, 10), 5)
+		P.text(self, Vector2(r.get_center().x, r.position.y + 128), b.name, 24, Color("5a2a12"), 1, Color("fff0c8"))
+		P.wrap(self, Vector2(r.position.x + 22, r.position.y + 172), b.desc, r.size.x - 44, 20, Color("3a2a1e"), 26)
+		var have: int = game.boon(id)
+		var mx: int = b.max
+		var foot := ("보유 %d / %d" % [have, mx]) if mx < 9 else ("이번 판 %d회" % have if have > 0 else "즉시 효과")
+		P.text_plain(self, Vector2(r.get_center().x, r.end.y - 44), foot, 20, Color("8a5a3a"), 1)
+		key_hint(Vector2(r.end.x - 8, r.position.y + 8), str(i + 1))
+	label_button(Rect2(640 - 110, 522, 220, 46), "나중에 고르기", "dark", "boon_later", null, "Esc · 아래 버튼으로 다시 열 수 있습니다", true, 20)
+	# 이미 고른 카드
+	if not game.boons.is_empty():
+		var x: float = 640.0 - game.boons.size() * 22 + 2
+		P.text_plain(self, Vector2(x - 12, 588), "가진 강화", 20, DIM, 2)
+		for bid in game.boons:
+			var br := Rect2(x, 580, 40, 40)
+			btn(br, "noop", null, "%s ×%d\n%s" % [D.BOONS[bid].name, game.boons[bid], D.BOONS[bid].desc])
+			draw_rect(br, Color(0.07, 0.05, 0.11, 0.9))
+			P.icon(self, D.BOONS[bid].icon, br.position + Vector2(8, 8), 2)
+			if int(game.boons[bid]) > 1:
+				P.text_plain(self, br.end - Vector2(4, 22), str(game.boons[bid]), 20, P.GOLD, 2)
+			x += 44
+
+# 다음 진 미리 보기: 어떤 병종이 섞여 오는지 (준비할 시간을 준다)
+func draw_next_wave() -> void:
+	var nw: int = game.wave + 1
+	if nw > game.WAVES or game.boss_alive() or game.spectating():
+		return
+	if game.wave > 0 and game.wave_time > 15:
+		return
+	var traits: Array = D.wave_traits(nw)
+	var boss: bool = nw % 5 == 0
+	if traits.is_empty() and not boss:
+		return
+	var w := 120.0
+	for t in traits:
+		w += 34 + P.width("%s %d%%" % [D.TRAITS[t[0]].name, int(round(float(t[1]) * 100))], 20)
+	if boss:
+		w += 40 + P.width("적장 " + D.chapter(nw).boss, 20)
+	var r := Rect2(round(640 - w * 0.5), TOP_H + 4, round(w), 30)
+	var tip := "제%d진 구성" % nw
+	for t in traits:
+		var td: Dictionary = D.TRAITS[t[0]]
+		tip += "\n%s %d%% · %s → %s" % [td.name, int(round(float(t[1]) * 100)), td.desc, td.tip]
+	if boss:
+		tip += "\n적장 %s · 제한 시간 안에 쓰러뜨려야 합니다" % D.chapter(nw).boss
+	btn(r, "noop", null, tip)
+	draw_rect(r, Color(0.07, 0.05, 0.11, 0.82))
+	draw_rect(r, Color(1, 1, 1, 0.15), false, 2.0)
+	var x := r.position.x + 10
+	x += P.text_plain(self, Vector2(x, r.position.y + 3), "다음 %d진" % nw, 20, DIM) + 12
+	for t in traits:
+		var td2: Dictionary = D.TRAITS[t[0]]
+		P.icon(self, td2.icon, Vector2(x, r.position.y + 3), 2)
+		x += 28
+		x += P.text_plain(self, Vector2(x, r.position.y + 3), "%s %d%%" % [td2.name, int(round(float(t[1]) * 100))], 20, td2.color) + 6
+	if boss:
+		P.icon(self, "crown", Vector2(x, r.position.y + 3), 2)
+		x += 28
+		P.text_plain(self, Vector2(x, r.position.y + 3), "적장 " + D.chapter(nw).boss, 20, Color("ff8a7a"))
+
+# 진영 결속 표시 (오른쪽 아래)
+func draw_synergy() -> void:
+	if game.spectating():
+		return
+	var counts: Array = game.synergy_counts()
+	var tiers: Array = game.synergy_tiers(counts)
+	for f in range(3):
+		var r := Rect2(W - 6 - (3 - f) * 154, BOT_Y - 34, 150, 28)
+		var sd: Dictionary = D.SYNERGY[f]
+		var col: Color = R.COLORS[f]
+		var tier: int = tiers[f]
+		var nxt: int = D.SYN_STEPS[tier] if tier < 3 else -1
+		var vals := ""
+		for i in range(3):
+			vals += ("" if i == 0 else " / ") + (sd.fmt % int(round(float(sd.vals[i]) * 100)))
+		var tip := "%s 결속 「%s」\n필드의 희귀 이상, 서로 다른 %s 장수 %d명 (3 / 5 / 7명)\n%s %s" % [R.FACTIONS[f], sd.name, R.FACTIONS[f], counts[f], sd.desc, vals]
+		if nxt > 0:
+			tip += "\n다음 단계까지 %d명" % (nxt - counts[f])
+		btn(r, "noop", null, tip)
+		draw_rect(r, Color(0.07, 0.05, 0.11, 0.82 if tier > 0 else 0.6))
+		draw_rect(Rect2(r.position, Vector2(4, r.size.y)), col if tier > 0 else col.darkened(0.5))
+		if tier > 0:
+			draw_rect(r, Color(col.r, col.g, col.b, 0.6), false, 2.0)
+		P.text_plain(self, r.position + Vector2(12, 2), "%s %s" % [R.FACTIONS[f], sd.name], 20, col if tier > 0 else Color("8a8498"))
+		P.text_plain(self, Vector2(r.end.x - 44, r.position.y + 2), str(counts[f]), 20, P.CREAM if tier > 0 else DIM, 2)
+		for i in range(3):
+			var pr := Rect2(r.end.x - 38 + i * 12, r.position.y + 9, 9, 10)
+			draw_rect(pr, P.INK)
+			draw_rect(pr.grow(-1), col if i < tier else Color(0.25, 0.22, 0.3))
+
 func draw_top() -> void:
 	draw_rect(Rect2(0, 0, W, TOP_H), Color("17121f"))
 	draw_rect(Rect2(0, TOP_H - 4, W, 2), Color("6e2a2e"))
 	draw_rect(Rect2(0, TOP_H - 2, W, 2), P.INK)
 	var ch := D.chapter(maxi(game.wave, 1))
 	P.icon(self, "flag", Vector2(10, 9), 2)
-	P.text(self, Vector2(42, 8), "%d/%d진" % [game.wave, game.WAVES], 24, P.GOLD)
-	P.text(self, Vector2(152, 12), ch.title, 20, P.CREAM)
+	if game.endless:
+		P.text(self, Vector2(42, 8), "무한 %d진" % game.wave, 24, Color("ff8a6a"))
+	else:
+		P.text(self, Vector2(42, 8), "%d/%d진" % [game.wave, game.WAVES], 24, P.GOLD)
+	P.text(self, Vector2(152 + (20 if game.endless else 0), 12), ("주간 · " if game.week_mod >= 0 else "") + String(ch.title), 20, Color("8cffc0") if game.week_mod >= 0 else P.CREAM)
 	# 다음 진까지
 	var tx := 404.0
 	P.icon(self, "clock", Vector2(tx, 9), 2)
@@ -639,6 +1382,8 @@ func draw_info(r: Rect2) -> void:
 	var sel: Dictionary = game.unit_by_uid(game.selected)
 	if sel.is_empty():
 		P.text(self, r.position + Vector2(14, 10), "부대 %d / %d" % [game.units.size(), game.MAX_UNITS], 24, P.CREAM)
+		if not game.bench.is_empty():
+			P.text_plain(self, Vector2(r.end.x - 12, r.position.y + 14), "병영 %d" % game.bench.size(), 20, GREEN, 2)
 		var counts := [0, 0, 0, 0, 0, 0]
 		for u in game.units:
 			counts[u.rank] += 1
@@ -654,7 +1399,8 @@ func draw_info(r: Rect2) -> void:
 	unit_frame_box(Rect2(r.position + Vector2(10, 10), Vector2(84, 84)), id, rank)
 	var tx := r.position.x + 100
 	P.text(self, Vector2(tx, r.position.y + 6), d.name, 24, P.rank_color(rank))
-	P.text_plain(self, Vector2(tx + P.width(d.name, 24) + 8, r.position.y + 10), R.RANKS[rank], 20, P.rank_color(rank).darkened(0.1))
+	var awk: bool = sel.get("awk", false)
+	P.text_plain(self, Vector2(tx + P.width(d.name, 24) + 8, r.position.y + 10), "각성" if awk else R.RANKS[rank], 20, Color("ffe9a0") if awk else P.rank_color(rank).darkened(0.1))
 	P.text_plain(self, Vector2(tx, r.position.y + 34), "%s · %s" % [R.FACTIONS[d.faction], d.role], 20, R.COLORS[d.faction])
 	var dmg: float = float(d.damage) * game.damage_mult(sel, game.aura_units())
 	var sx := tx
@@ -669,6 +1415,10 @@ func draw_info(r: Rect2) -> void:
 		P.bar(self, Rect2(tx, r.position.y + 82, 64, 10), sel.mana / 100.0, Color("6ac8ff"))
 		btn(Rect2(tx, r.position.y + 78, 64, 18), "noop", null, "기력: 가득 차면 고유 기술을 씁니다")
 	P.text_plain(self, Vector2(r.end.x - 12, r.position.y + 76), "피해 " + fmt_num(sel.dmg), 20, DIM, 2)
+	var lr := Rect2(r.end.x - 30, r.position.y + 6, 24, 24)
+	var is_locked: bool = game.locked.has(sel.uid)
+	btn(lr, "lock", null, "잠금 해제 (L)" if is_locked else "잠그기 (L)\n잠근 장수는 팔거나 윤회단에 올리지 않습니다")
+	P.icon(self, "lock", lr.position, 2, Color.WHITE if is_locked else Color(1, 1, 1, 0.25))
 	P.text_plain(self, r.position + Vector2(12, 100), R.skill_name(id), 20, P.GOLD)
 	P.wrap(self, r.position + Vector2(12 + P.width(R.skill_name(id), 20) + 10, 100), R.skill_desc(id), r.size.x - 40 - P.width(R.skill_name(id), 20), 20, P.CREAM, 22)
 	var list: Array = game.selected_units()
@@ -689,8 +1439,8 @@ func draw_info(r: Rect2) -> void:
 		P.text_plain(self, r.position + Vector2(r.size.x - 12, 148), "판매 %d금" % game.sell_value(sel), 20, Color("ffe066"), 2)
 
 func draw_summon(r: Rect2) -> void:
-	var can: bool = game.gold >= R.SUMMON_COST and game.units.size() < game.MAX_UNITS
-	var tip := "장수 소환 (Space)\n%d금으로 무작위 장수를 부릅니다" % R.SUMMON_COST
+	var can: bool = game.gold >= game.summon_cost() and game.units.size() < game.MAX_UNITS
+	var tip := "장수 소환 (Space)\n%d금으로 무작위 장수를 부릅니다" % game.summon_cost()
 	var hot := button_box(r, "gold" if can else "gray", "summon", null, tip, true)
 	var ink := Color("3a1a08") if can else Color("8a8498")
 	var pulse := 0.0
@@ -698,8 +1448,8 @@ func draw_summon(r: Rect2) -> void:
 		pulse = 2.0 if int(clock * 2.5) % 2 == 0 else 0.0
 	P.text(self, Vector2(r.get_center().x, r.position.y + 12 - pulse), "소환", 36, ink, 1, Color(0, 0, 0, 0) if can else P.INK)
 	P.icon(self, "gold", Vector2(r.position.x + 14, r.position.y + 62), 2)
-	P.text(self, Vector2(r.position.x + 44, r.position.y + 60), "%d" % R.SUMMON_COST, 24, ink, 0, Color(0, 0, 0, 0) if can else P.INK)
-	var odds := R.summon_odds(game.upgrades[3])
+	P.text(self, Vector2(r.position.x + 44, r.position.y + 60), "%d" % game.summon_cost(), 24, ink, 0, Color(0, 0, 0, 0) if can else P.INK)
+	var odds := R.summon_odds(game.luck_level())
 	for i in range(3):
 		var y := r.position.y + 96 + i * 22
 		draw_rect(Rect2(r.position.x + 14, y + 4, 8, 8), P.rank_color(i))
@@ -723,10 +1473,18 @@ func draw_commands(o: Vector2) -> void:
 		["window", "skull", "도전", "C", true, "도전 (C)\n보상 보스를 불러냅니다", "challenge"],
 		["window", "scroll", "미션", "M", true, "미션 (M)\n달성하면 금화·보옥", "mission"],
 		["window", "book", "도감", "B", true, "도감 (B)\n모든 장수와 조합법", "book"],
+		["store", "gate", "보관", "V", has_sel and game.bench.size() < game.BENCH_MAX, "병영에 보관 (V)\n고른 장수를 필드에서 빼 둡니다\n병영 장수도 조합 재료로 쓰입니다"],
+		["window", "people", "병영", "K", true, "병영 (K)\n보관한 장수 · 윤회단(셋을 돌려 하나로)", "bench"],
 	]
+	# 한 줄에 여섯: 앞 다섯은 원래 자리, 여섯째 열이 보관/병영
+	var order := [0, 1, 2, 3, 4, 10, 5, 6, 7, 8, 9, 11]
+	var sorted_items: Array = []
+	for k in order:
+		sorted_items.append(items[k])
+	items = sorted_items
 	for i in range(items.size()):
 		var it: Array = items[i]
-		var r := Rect2(o.x + (i % 5) * 58, o.y + (i / 5) * 90, 56, 88)
+		var r := Rect2(o.x + (i % 6) * 49, o.y + (i / 6) * 90, 47, 88)
 		var arg = it[6] if it.size() > 6 else null
 		var active: bool = arg != null and window == arg
 		var style := "jade" if active else "lacquer"
@@ -744,6 +1502,11 @@ func draw_commands(o: Vector2) -> void:
 					ready = true
 			if ready and int(clock * 2) % 2 == 0:
 				draw_rect(Rect2(r.end.x - 12, r.position.y + 6, 6, 6), Color("ffb84a"))
+		if arg == "bench" and not game.bench.is_empty():
+			var bn := str(game.bench.size())
+			var bw := P.width(bn, 20) + 6
+			draw_rect(Rect2(r.end.x - bw - 2, r.position.y + 2, bw, 20), Color("1e3a2a"))
+			P.text_plain(self, Vector2(r.end.x - bw + 1, r.position.y + 1), bn, 20, GREEN)
 		if arg == "gamble" and game.jade >= 1 and int(clock * 2) % 2 == 0:
 			draw_rect(Rect2(r.end.x - 12, r.position.y + 6, 6, 6), Color("8cffc0"))
 
@@ -769,6 +1532,10 @@ func draw_recipes(r: Rect2) -> void:
 	var list := recipe_list()
 	var pages := maxi(1, int(ceil(list.size() / 6.0)))
 	recipe_page = recipe_page % pages
+	if list.is_empty() and not sel.is_empty() and int(sel.rank) == 5:
+		shown_recipes = []
+		draw_awaken(r, sel)
+		return
 	var head := "조합 · %s 기준" % R.title(sel.id) if not sel.is_empty() else "조합 · 지금 가능한 것"
 	P.text(self, r.position + Vector2(12, 6), head, 20, P.GOLD)
 	if pages > 1:
@@ -789,6 +1556,42 @@ func draw_recipes(r: Rect2) -> void:
 	for i in range(shown_recipes.size()):
 		var cr := Rect2(r.position.x + 6 + (i % 3) * 170, r.position.y + 34 + (i / 3) * 72, 166, 70)
 		recipe_card(cr, shown_recipes[i], i)
+
+func draw_awaken(r: Rect2, sel: Dictionary) -> void:
+	"""초월 장수를 골랐을 때: 각성 안내"""
+	var d := R.data(sel.id)
+	var col := Color("ffe9a0")
+	if sel.get("awk", false):
+		P.text(self, r.position + Vector2(12, 6), "각성 완료", 20, col)
+		unit_frame_box(Rect2(r.position + Vector2(14, 40), Vector2(72, 72)), sel.id, 5)
+		P.wrap(self, r.position + Vector2(100, 44), "각성한 %s · 공격력 ×%.1f · 기력 충전 +30%%\n더 오를 곳이 없는 최강의 장수입니다." % [d.name, game.AWAKEN_DMG], r.size.x - 116, 20, P.CREAM, 24)
+		return
+	P.text(self, r.position + Vector2(12, 6), "각성 · %s" % d.name, 20, col)
+	var cr := Rect2(r.position + Vector2(6, 34), Vector2(r.size.x - 12, 136))
+	var can: bool = game.can_awaken(sel)
+	P.panel(self, cr, "gold" if can else "night", 1.0, false)
+	var ink := Color("3a1a08") if can else P.CREAM
+	unit_frame_box(Rect2(cr.position + Vector2(10, 10), Vector2(64, 64)), sel.id, 5)
+	P.text_plain(self, cr.position + Vector2(86, 6), "공격력 ×%.1f · 기력 충전 +30%%" % game.AWAKEN_DMG, 20, ink)
+	P.text_plain(self, cr.position + Vector2(86, 30), "금빛 기운을 두른 최종 단계", 20, Color("6e4826") if can else DIM)
+	# 재료: 같은 진영 전설 1 + 보옥
+	var m: Dictionary = game.awaken_material(sel)
+	var mx := cr.position.x + 86
+	var my := cr.position.y + 60
+	var mr := Rect2(mx, my, 30, 30)
+	draw_rect(mr.grow(2), GREEN if not m.is_empty() else Color("5a2a34"))
+	if m.is_empty():
+		draw_rect(mr, Color("1d1526"))
+		P.text_plain(self, mr.get_center() - Vector2(0, 11), "?", 20, DIM, 1)
+	else:
+		unit_frame_box(mr, m.id, 3)
+	P.text_plain(self, Vector2(mx + 38, my + 4), "%s 전설 1명" % R.FACTIONS[d.faction] + ("" if m.is_empty() else " (%s)" % R.data(m.id).name), 20, ink if not m.is_empty() else RED)
+	P.icon(self, "jade", Vector2(mx, my + 40), 2)
+	var jok: bool = game.jade >= game.AWAKEN_JADE
+	P.text_plain(self, Vector2(mx + 30, my + 38), "보옥 %d / %d" % [game.jade, game.AWAKEN_JADE], 20, ink if jok else RED)
+	var br := Rect2(cr.end.x - 104, cr.end.y - 54, 94, 44)
+	label_button(br, "각성", "red" if can else "gray", "awaken", sel.uid, "각성 (1)\n같은 진영 전설 1명과 보옥 %d을 바칩니다" % game.AWAKEN_JADE, can, 24)
+	key_hint(Vector2(br.end.x - 4, br.position.y + 4), "1")
 
 func recipe_card(r: Rect2, idx: int, slot: int) -> void:
 	var recipe: Dictionary = R.RECIPES[idx]
@@ -830,7 +1633,7 @@ func draw_window_frame(tabs: bool) -> void:
 	P.panel(self, WIN, "lacquer")
 	if tabs:
 		for i in range(TABS.size()):
-			var tr := Rect2(WIN.position.x + 16 + i * 112, WIN.position.y + 12, 108, 42)
+			var tr := Rect2(WIN.position.x + 16 + i * 104, WIN.position.y + 12, 100, 42)
 			var act: bool = window == TABS[i]
 			button_box(tr, "gold" if act else "dark", "window", TABS[i], "%s (%s)" % [TAB_NAMES[i], TAB_KEYS[i]])
 			P.icon(self, TAB_ICONS[i], tr.position + Vector2(10, 9), 2)
@@ -851,6 +1654,117 @@ func draw_window() -> void:
 		"challenge": draw_challenge(c)
 		"mission": draw_missions(c)
 		"book": draw_book(c)
+		"bench": draw_bench(c)
+
+func altar_busy() -> bool:
+	return not altar_fx.is_empty() and altar_fx.t < 1.1
+
+func spin_altar() -> void:
+	if altar_busy():
+		return
+	game.issue(["spin"])
+
+func altar_result(res: Dictionary) -> void:
+	altar_fx = res.duplicate()
+	altar_fx.t = 0.0
+	altar_fx.shown = false
+
+func draw_bench(c: Rect2) -> void:
+	# 왼쪽: 병영 칸
+	var left := Rect2(c.position, Vector2(424, c.size.y))
+	P.text(self, left.position + Vector2(2, -2), "병영 %d / %d" % [game.bench.size(), game.BENCH_MAX], 24, P.CREAM)
+	P.text_plain(self, Vector2(left.end.x - 2, left.position.y + 2), "칸 클릭: 윤회단", 20, DIM, 2)
+	var hide_uid: int = int(altar_fx.uid) if altar_busy() else -1
+	for i in range(game.BENCH_MAX):
+		var cr := Rect2(left.position.x + (i % 6) * 71, left.position.y + 32 + (i / 6) * 96, 67, 92)
+		if i >= game.bench.size():
+			draw_rect(cr, Color("1a1424"))
+			draw_rect(cr, Color("2e2640"), false, 2.0)
+			continue
+		var u: Dictionary = game.bench[i]
+		if int(u.uid) == hide_uid:
+			draw_rect(cr, Color("1a1424"))
+			P.text(self, cr.get_center() - Vector2(0, 14), "?", 24, P.GOLD, 1)
+			continue
+		var on_altar: bool = game.altar.has(u.uid)
+		var d := R.data(u.id)
+		var can_altar: bool = on_altar or (int(u.rank) <= 2 and game.altar.size() < 3 and (game.altar.is_empty() or int(u.rank) == game.altar_rank()))
+		var hot := btn(Rect2(cr.position, Vector2(cr.size.x, 66)), "altar", u.uid, "%s %s\n%s\n클릭: 윤회단에 %s" % [R.RANKS[u.rank], d.name, d.skill, "내리기" if on_altar else "올리기"], true)
+		P.panel(self, cr, "jade" if on_altar else "night", 1.0, false)
+		unit_frame_box(Rect2(cr.position + Vector2(13, 3), Vector2(40, 40)), u.id, u.rank, Color.WHITE if (can_altar or on_altar) else Color(0.55, 0.5, 0.6))
+		if game.locked.has(u.uid):
+			P.icon(self, "lock", cr.position + Vector2(2, 2), 1)
+		P.text(self, Vector2(cr.get_center().x, cr.position.y + 40), d.name, 20, P.rank_color(u.rank), 1)
+		if hot:
+			draw_rect(cr.grow(-2), Color(1, 1, 1, 0.08))
+		if on_altar:
+			draw_rect(cr, P.GOLD, false, 2.0)
+		var dr := Rect2(cr.position.x + 3, cr.end.y - 22, cr.size.x - 6, 19)
+		var dhot := btn(dr, "deploy", u.uid, "%s 출전\n진영 한가운데서 나와 빈자리로" % d.name, game.units.size() < game.MAX_UNITS)
+		draw_rect(dr, Color("8e3a36") if dhot else Color("4a1c22"))
+		P.text_plain(self, Vector2(dr.get_center().x, dr.position.y - 2), "출전", 20, P.CREAM, 1)
+	var by := left.position.y + 326
+	label_button(Rect2(left.position.x, by, 136, 44), "흔함 보관", "dark", "store_rank", 0, "필드의 흔함 장수를 모두 병영으로", true, 20)
+	label_button(Rect2(left.position.x + 142, by, 136, 44), "고른 장수 V", "dark", "store", null, "고른 장수를 병영으로 (V)", not game.selection.is_empty(), 20)
+	label_button(Rect2(left.position.x + 284, by, 136, 44), "모두 출전", "dark", "deploy_all", null, "병영 장수를 모두 필드로", not game.bench.is_empty(), 20)
+	# 오른쪽: 윤회단
+	var ar := Rect2(c.position.x + 434, c.position.y, c.size.x - 434, c.size.y)
+	P.panel(self, ar, "wood", 1.0)
+	P.text(self, Vector2(ar.get_center().x, ar.position.y + 10), "윤회단", 24, P.GOLD, 1)
+	var center := Vector2(ar.get_center().x, ar.position.y + 138)
+	# 바닥 문양
+	var spin := clock * (6.0 if altar_busy() else 0.6)
+	for k in range(12):
+		var a := spin + TAU * k / 12.0
+		draw_rect(Rect2(center + Vector2(cos(a), sin(a)) * 70 - Vector2(3, 3), Vector2(6, 6)), Color("ffd23a") if k % 3 == 0 else Color("8e5e34"))
+	draw_arc(center, 58, 0, TAU, 40, Color("4a2e1a"), 4.0)
+	var slot_pos := [center + Vector2(0, -78), center + Vector2(-70, 34), center + Vector2(70, 34)]
+	if altar_busy():
+		# 셋이 가운데로 빨려들며 얼굴이 빠르게 바뀐다
+		var k: float = altar_fx.t / 1.1
+		for j in range(3):
+			var pp: Vector2 = slot_pos[j].lerp(center, k)
+			var sz := 52.0 * (1.0 - k * 0.6)
+			unit_frame_box(Rect2(pp - Vector2(sz, sz) * 0.5, Vector2(sz, sz)), int(altar_fx.from[j]), int(R.data(int(altar_fx.from[j])).rank), Color(1, 1, 1, 1.0 - k * 0.7))
+		var pool: Array = game.altar_pool(int(altar_fx.rank))
+		var rid: int = pool[int(clock * 14) % pool.size()]
+		draw_rect(Rect2(center - Vector2(40, 40), Vector2(80, 80)), Color(1, 0.9, 0.5, 0.25 * k))
+		if k > 0.4:
+			unit_frame_box(Rect2(center - Vector2(32, 32), Vector2(64, 64)), rid, R.data(rid).rank, Color(1, 1, 1, (k - 0.4) / 0.6))
+	elif not altar_fx.is_empty():
+		var k2: float = clampf((altar_fx.t - 1.1) / 0.3, 0.0, 1.0)
+		var rk: int = altar_fx.rank
+		var glow: Color = R.RANK_COLORS[rk]
+		draw_circle(center, 44 + 6 * sin(clock * 8), Color(glow.r, glow.g, glow.b, 0.35))
+		var sz2 := 64.0 + 16.0 * (1.0 - k2)
+		unit_frame_box(Rect2(center - Vector2(sz2, sz2) * 0.5, Vector2(sz2, sz2)), int(altar_fx.id), rk)
+		var nm := "%s %s" % [R.RANKS[rk], R.data(int(altar_fx.id)).name]
+		P.text(self, Vector2(center.x, center.y + 46), nm, 20, P.rank_color(rk), 1)
+		if altar_fx.up:
+			P.text(self, Vector2(center.x, center.y - 86), "대성공!", 24, P.GOLD, 1)
+	else:
+		for j in range(3):
+			var sr := Rect2(slot_pos[j] - Vector2(28, 28), Vector2(56, 56))
+			if j < game.altar.size():
+				var au: Dictionary = game.any_unit(game.altar[j])
+				btn(sr, "altar", au.uid, "%s 내리기" % R.data(au.id).name)
+				unit_frame_box(sr, au.id, au.rank)
+			else:
+				draw_rect(sr, Color("2a1a12"))
+				draw_rect(sr, Color("8e5e34"), false, 2.0)
+				P.text(self, sr.get_center() - Vector2(0, 13), "+", 24, Color("8e5e34"), 1)
+	# 확률
+	var rnk: int = game.altar_rank()
+	var line1 := "같은 등급 셋 → 하나"
+	var line2 := "한 단계 위 12 · 8 · 4%"
+	if rnk >= 0:
+		line1 = "%s 셋 → %s 하나" % [R.RANKS[rnk], R.RANKS[rnk]]
+		line2 = "%s 나올 확률 %d%%" % [R.RANKS[rnk + 1], int(round(game.ALTAR_UP[rnk] * 100))]
+	P.text_plain(self, Vector2(ar.get_center().x, ar.position.y + 222), line1, 20, P.CREAM, 1)
+	P.text_plain(self, Vector2(ar.get_center().x, ar.position.y + 246), line2, 20, P.GOLD if rnk >= 0 else DIM, 1)
+	var full: bool = game.altar.size() >= 3 and not altar_busy()
+	label_button(Rect2(ar.position.x + 12, ar.end.y - 108, ar.size.x - 24, 44), "자동 채우기", "dark", "altar_auto", null, "병영에서 같은 등급 셋을 골라 올립니다", game.altar.size() < 3 and not altar_busy(), 20)
+	label_button(Rect2(ar.position.x + 12, ar.end.y - 58, ar.size.x - 24, 46), "돌리기  R", "gold", "spin", null, "셋을 바쳐 무작위 장수 하나 (R)\n결과는 병영으로 들어옵니다", full, 24)
 
 func draw_train(c: Rect2) -> void:
 	for i in range(4):
@@ -894,11 +1808,9 @@ func draw_gamble(c: Rect2) -> void:
 		P.text(self, r.position + Vector2(18, 14), g.name, 24, [P.rank_color(1), P.rank_color(2), P.rank_color(3), P.GOLD][i])
 		P.wrap(self, r.position + Vector2(18, 48), g.desc, r.size.x - 36, 20, DIM, 22)
 		if i < 3:
-			var pool: Array = R.SUMMON_POOLS[1] if i == 0 else (R.SUMMON_POOLS[2] if i == 1 else [9, 10, 11])
+			var pool: Array = R.SUMMON_POOLS[1] if i == 0 else (R.SUMMON_POOLS[2] if i == 1 else R.LEGENDS)
 			for k in range(mini(5, pool.size())):
-				var id: int = pool[(int(clock * 6) + k * 3 + i) % pool.size()] if i < 2 else pool[k % pool.size()]
-				if i == 2 and k >= 3:
-					break
+				var id: int = pool[(int(clock * 6) + k * 3 + i) % pool.size()]
 				unit_frame_box(Rect2(r.position.x + 18 + k * 44, r.position.y + 96, 40, 40), id, R.data(id).rank)
 		else:
 			var odds := [["꽝", "50%"], ["30금", "25%"], ["60금", "15%"], ["120금", "10%"]]
@@ -927,28 +1839,38 @@ func draw_gamble(c: Rect2) -> void:
 		P.text(self, Vector2(c.position.x + c.size.x * 0.75, c.position.y + 230 - k * 20), s, size, col, 1)
 
 func draw_challenge(c: Rect2) -> void:
-	for i in range(3):
+	var n := D.CHALLENGES.size() if game.multi else 3
+	var rh := 124.0 if n == 3 else 94.0
+	for i in range(n):
 		var ch: Dictionary = D.CHALLENGES[i]
-		var r := Rect2(c.position.x, c.position.y + i * 124, c.size.x, 120)
-		P.panel(self, r, "dark", 1.0, false)
+		var r := Rect2(c.position.x, c.position.y + i * rh, c.size.x, rh - 4)
+		P.panel(self, r, "jade" if ch.get("coop", false) else "dark", 1.0, false)
 		var f := int(clock * 3) % 2
 		var row: int = ch.sprite
-		draw_rect(Rect2(r.position + Vector2(10, 10), Vector2(100, 100)), Color("1a1424"))
-		draw_texture_rect_region(P.BOSSES, Rect2(r.position + Vector2(12, 10), Vector2(96, 96)), Rect2(f * 96, row * 96, 96, 96))
-		P.text(self, r.position + Vector2(132, 10), ch.name, 24, Color("ffb84a"))
-		P.text_plain(self, r.position + Vector2(132, 42), ch.desc, 20, DIM)
+		var ps := rh - 24
+		draw_rect(Rect2(r.position + Vector2(10, 10), Vector2(ps, ps)), Color("1a1424"))
+		draw_texture_rect_region(P.BOSSES, Rect2(r.position + Vector2(12, 10), Vector2(ps - 4, ps - 4)), Rect2(f * 96, row * 96, 96, 96))
+		var tx := r.position.x + ps + 32
+		var limit := int(ch.get("time", D.CHALLENGE_TIME))
 		var rew := ""
 		if int(ch.gold) > 0:
 			rew += "금 %d  " % int(ch.gold)
 		if int(ch.jade) > 0:
 			rew += "보옥 %d" % int(ch.jade)
-		P.text_plain(self, r.position + Vector2(132, 66), "체력 일반병의 %d배 · %d초 제한" % [int(ch.hp), int(D.CHALLENGE_TIME)], 20, P.CREAM)
-		P.text_plain(self, r.position + Vector2(132, 90), "보상 · " + rew, 20, P.GOLD)
-		var br := Rect2(r.end.x - 156, r.position.y + 32, 142, 56)
+		if n == 3:
+			P.text(self, Vector2(tx, r.position.y + 10), ch.name, 24, Color("ffb84a"))
+			P.text_plain(self, Vector2(tx, r.position.y + 42), ch.desc, 20, DIM)
+			P.text_plain(self, Vector2(tx, r.position.y + 66), "체력 일반병의 %d배 · %d초 제한" % [int(ch.hp), limit], 20, P.CREAM)
+			P.text_plain(self, Vector2(tx, r.position.y + 90), "보상 · " + rew, 20, P.GOLD)
+		else:
+			P.text(self, Vector2(tx, r.position.y + 2), ch.name, 24, Color("ffb84a") if not ch.get("coop", false) else Color("8cffc0"))
+			P.text_plain(self, Vector2(tx, r.position.y + 32), ch.desc, 20, DIM)
+			P.text_plain(self, Vector2(tx, r.position.y + 56), "체력 %d배 · %d초 · %s" % [int(ch.hp), limit, rew], 20, P.GOLD)
+		var br := Rect2(r.end.x - 150, r.position.y + (r.size.y - 52) * 0.5, 138, 52)
 		var unlock: int = ch.unlock
 		var active := false
 		for e in game.enemies:
-			if e.kind == "side" and e.side == i:
+			if e.kind == "side" and e.side == i and (e.q == game.local_seat or ch.get("coop", false)):
 				active = true
 		if game.wave < unlock:
 			P.panel(self, br, "gray", 1.0, false)
@@ -960,7 +1882,7 @@ func draw_challenge(c: Rect2) -> void:
 			P.panel(self, br, "gray", 1.0, false)
 			P.text_plain(self, br.get_center() - Vector2(0, 11), "재정비 %d초" % int(ceil(game.challenge_cd[i])), 20, Color("a8a0b8"), 1)
 		else:
-			label_button(br, "도전", "red", "challenge", i, "%s 불러내기\n%d초 안에 잡아야 보상" % [ch.name, int(D.CHALLENGE_TIME)], true, 24)
+			label_button(br, "도전", "red", "challenge", i, "%s 불러내기\n%d초 안에 잡아야 보상" % [ch.name, limit], true, 24)
 	P.text_plain(self, Vector2(c.position.x + 4, c.position.y + 376), "도전 보스는 길을 돌지만 적 수에 포함됩니다. 여유 있을 때 부르세요.", 20, DIM)
 
 func draw_missions(c: Rect2) -> void:
@@ -1018,6 +1940,8 @@ func draw_book(c: Rect2) -> void:
 			var have: int = game.owned_count(id)
 			if have > 0:
 				P.text(self, r.position + Vector2(76, 2), "×%d" % have, 20, GREEN, 2)
+		if id == game.goal_id():
+			P.icon(self, "pin", r.position + Vector2(2, 2), 2)
 	# 상세
 	var dr := Rect2(c.position.x + 428, c.position.y + 44, c.size.x - 428, c.size.y - 44)
 	P.panel(self, dr, "paper", 1.0, false)
@@ -1036,7 +1960,7 @@ func draw_book(c: Rect2) -> void:
 	y += 24
 	var recipe := R.recipe_for(book_id)
 	if recipe.is_empty():
-		P.text_plain(self, Vector2(dr.position.x + 12, y), "소환으로 등장 · %d금" % R.SUMMON_COST, 20, ink)
+		P.text_plain(self, Vector2(dr.position.x + 12, y), "소환으로 등장 · %d금" % game.summon_cost(), 20, ink)
 		y += 26
 	else:
 		for m in recipe.materials:
@@ -1069,6 +1993,12 @@ func draw_book(c: Rect2) -> void:
 		var can: bool = game.can_craft(recipe)
 		if can:
 			label_button(Rect2(dr.end.x - 96, dr.end.y - 50, 86, 40), "조합", "gold", "craft", idx, "지금 조합하기", true, 20)
+	if not recipe.is_empty():
+		var is_goal: bool = book_id == game.goal_id()
+		var gr := Rect2(dr.end.x - 92, dr.position.y + 10, 82, 34)
+		button_box(gr, "red" if is_goal else "dark", "goal", book_id, "목표 해제" if is_goal else "목표로 정하기\n필요한 재료를 전투 화면 왼쪽 위에 계속 보여 줍니다")
+		P.icon(self, "pin", gr.position + Vector2(8, 9), 1)
+		P.text_plain(self, gr.position + Vector2(48, 4), "해제" if is_goal else "목표", 20, P.CREAM, 1)
 
 # ───────────── 알림 그리기 ─────────────
 func draw_toasts() -> void:
@@ -1147,12 +2077,23 @@ func draw_banner() -> void:
 
 func draw_pause() -> void:
 	dim_screen(0.55)
-	var r := Rect2(440, 220, 400, 280)
+	var r := Rect2(440, 190, 400, 400)
 	P.panel(self, r, "lacquer")
-	P.text(self, Vector2(640, 248), "일시정지", 48, P.GOLD, 1)
-	P.text_plain(self, Vector2(640, 316), "%s · %d진 · %s" % [D.DIFFS[game.diff].name, game.wave, fmt_time(game.elapsed)], 20, P.CREAM, 1)
-	label_button(Rect2(470, 360, 340, 52), "계속하기 (P)", "gold", "pause", null, "", true, 24)
-	label_button(Rect2(470, 424, 340, 52), "타이틀로", "dark", "title", null, "이번 판을 포기합니다", true, 24)
+	P.text(self, Vector2(640, 218), "일시정지", 48, P.GOLD, 1)
+	P.text_plain(self, Vector2(640, 286), "%s · %d진 · %s" % [D.DIFFS[game.diff].name, game.wave, fmt_time(game.elapsed)], 20, P.CREAM, 1)
+	label_button(Rect2(470, 326, 340, 52), "계속하기 (P)", "gold", "pause", null, "모두의 게임이 멈춰 있습니다" if game.multi else "", true, 24)
+	var quit_tip := "이번 판을 포기합니다" if game.multi else "타이틀에서 '이어하기'로 돌아올 수 있습니다"
+	label_button(Rect2(470, 390, 340, 52), "방 나가기" if game.multi else "타이틀로 (저장)", "dark", "title", null, quit_tip, true, 24)
+	# 설정
+	var opts := [["shake", "흔들림"], ["numbers", "피해 숫자"], ["music", "음악"]]
+	for i in range(opts.size()):
+		var key: String = opts[i][0]
+		var on: bool = game.save.get(key, true)
+		var orr := Rect2(470 + i * 116, 456, 108, 54)
+		button_box(orr, "jade" if on else "gray", "option", key, "%s %s" % [opts[i][1], "끄기" if on else "켜기"])
+		P.text_plain(self, Vector2(orr.get_center().x, orr.position.y + 4), opts[i][1], 20, P.CREAM if on else Color("a8a0b8"), 1)
+		P.text_plain(self, Vector2(orr.get_center().x, orr.position.y + 27), "켜짐" if on else "꺼짐", 20, GREEN if on else DIM, 1)
+	P.text_plain(self, Vector2(640, 532), "L 잠금 · T 강화 카드 · Q 음악", 20, DIM, 1)
 
 # ───────────── 결과 ─────────────
 func draw_result() -> void:
@@ -1175,6 +2116,8 @@ func draw_result() -> void:
 			draw_rect(Rect2(r.position.x + fmod(i * 97.0, r.size.x), r.position.y + t * r.size.y, 4, 4), [Color("ff6a5a"), Color("8cff9a"), Color("6ac8ff"), Color.WHITE][i % 4])
 	P.text(self, Vector2(640, r.position.y + 22), "천하 평정!" if won else "진영 함락", 48, Color("8a1a0a") if won else RED, 1, outline)
 	var reason: String = res.reason if not won else "%s 난이도로 30진을 모두 막아냈습니다." % D.DIFFS[game.diff].name
+	if res.get("endless", false):
+		reason = "무한 진격 제%d진까지 버텼습니다 · 최고 %d진" % [int(res.wave), int(game.save.endless[game.diff])]
 	P.text_plain(self, Vector2(640, r.position.y + 86), reason, 20, ink, 1)
 	var stats := [["도달", "%d진" % int(res.wave)], ["처치", fmt_num(float(res.kills))], ["시간", fmt_time(res.time)],
 		["소환", str(res.summons)], ["조합", str(res.merges)], ["최고 기록", "%d진" % int(res.best)]]
@@ -1209,5 +2152,14 @@ func draw_result() -> void:
 		btn(fr, "noop", null, R.title(id))
 		unit_frame_box(fr, id, R.data(id).rank)
 	if result_t > 0.6:
-		label_button(Rect2(r.position.x + 30, r.end.y - 74, 300, 56), "다시 출진 (Enter)", "red" if won else "gold", "retry", null, "", true, 24)
-		label_button(Rect2(r.end.x - 330, r.end.y - 74, 300, 56), "타이틀 (Esc)", "dark", "title", null, "", true, 24)
+		if game.multi:
+			var host: bool = game.net.is_host() and game.net.state == "game"
+			label_button(Rect2(r.position.x + 30, r.end.y - 74, 300, 56), "다시 출진 (Enter)" if host else "방장이 다시 시작", "red" if won else "gold", "retry", null, "같은 방 그대로 다시 시작", host, 24)
+			label_button(Rect2(r.end.x - 330, r.end.y - 74, 300, 56), "방 나가기 (Esc)", "dark", "title", null, "", true, 24)
+		elif won and not res.get("endless", false):
+			label_button(Rect2(r.position.x + 30, r.end.y - 74, 200, 56), "다시 (Enter)", "red", "retry", null, "", true, 24)
+			label_button(Rect2(r.position.x + 240, r.end.y - 74, 200, 56), "무한 진격 (E)", "lacquer", "endless", null, "이 부대 그대로 31진부터 끝없이\n어디까지 버티는지 기록합니다", true, 24)
+			label_button(Rect2(r.end.x - 230, r.end.y - 74, 200, 56), "타이틀 (Esc)", "dark", "title", null, "", true, 24)
+		else:
+			label_button(Rect2(r.position.x + 30, r.end.y - 74, 300, 56), "다시 출진 (Enter)", "red" if won else "gold", "retry", null, "", true, 24)
+			label_button(Rect2(r.end.x - 330, r.end.y - 74, 300, 56), "타이틀 (Esc)", "dark", "title", null, "", true, 24)

@@ -430,6 +430,13 @@ ICONS = {
     'sword2': ["............", "a.........a.", ".a.......a..", "..a.....a...", "...a...a....", "....a.a.....", ".....a......", "....a.a.....", "..kg...gk...", "..g.....g...", ".k.......k..", "............"],
     'gate': ["............", "..kkkkkkkk..", ".kbbbbbbbbk.", "kbbkkkkkkbbk", "kbk......kbk", "kbk......kbk", "kbk......kbk", "kbk......kbk", "kbbkkkkkkbbk", "kkkkkkkkkkkk", "............", "............"],
     'people': ["............", "...kk...kk..", "..kaak.kaak.", "..kaak.kaak.", "...kk...kk..", "..kbbk.kbbk.", ".kbbbbkbbbbk", ".kbbbbkbbbbk", ".kbbbbkbbbbk", ".kkkkkkkkkkk", "............", "............"],
+    'lock': ["....kkkk....", "...kaaaak...", "..kak..kak..", "..kak..kak..", "..kak..kak..", ".kkkkkkkkkk.", ".kbbbbbbbbk.", ".kbbbkkbbbk.", ".kbbbkkbbbk.", ".kcbbbbbbck.", ".kkkkkkkkkk.", "............"],
+    'pin': ["....kkkk....", "...kaaaak...", "...kabbak...", "...kabbak...", "..kkabbakk..", ".kaaaaaaaak.", ".kkkkkkkkkk.", ".....kk.....", ".....kk.....", ".....kk.....", "......k.....", "............"],
+    'heal': ["............", "....kkkk....", "....kaak....", "....kabk....", ".kkkkabkkkk.", ".kaaaabbbbk.", ".kabbbbbbck.", ".kkkkbbkkkk.", "....kbck....", "....kcck....", "....kkkk....", "............"],
+    'card': ["..kkkkkkk...", "..kaaaaaak..", "..kabbbbak..", "..kabggbak..", "..kabggbak..", "..kabbbbak..", "..kabbbbak..", "..kabggbak..", "..kabbbbak..", "..kaaaaaak..", "..kkkkkkkk..", "............"],
+    'fist': ["............", "..kkkkkkk...", ".kaakaakak..", ".kabkabkabk.", ".kabkabkabk.", ".kbbbbbbbbk.", ".kbbbbbbbbk.", "..kbbbbbbk..", "..kbbbbbck..", "...kccccck..", "...kkkkkk...", "............"],
+    'gift': ["............", "..kk...kk...", ".kaak.kaak..", "..kkakakk...", ".kkkkkkkkkk.", ".kbbbbabbbk.", ".kkkkkakkkk.", "..kbbbabbk..", "..kbbbabbk..", "..kbbbabbk..", "..kkkkkkkk..", "............"],
+    'chat': ["............", ".kkkkkkkkkk.", ".kaaaaaaaak.", ".kabbbbbbak.", ".kaaaaaaaak.", ".kabbbbaaak.", ".kaaaaaaaak.", ".kkkkaakkkk.", "....kak.....", "....kk......", "............", "............"],
     'target': ["....kkkk....", "..kkaaaakk..", ".kaakkkkaak.", ".kakaaaakak.", "kakaakkaakak", "kakakaakakak", "kakakaakakak", "kakaakkaakak", ".kakaaaakak.", ".kaakkkkaak.", "..kkaaaakk..", "....kkkk...."],
 }
 ICON_COLORS = {
@@ -441,6 +448,9 @@ ICON_COLORS = {
     'mute': ('ffffff', 'e8e4f0', 'a8a4bc'), 'star': ('fff3a6', 'f4c542', 'b07a1e'), 'crown': ('fff3a6', 'f4c542', 'b07a1e'),
     'bolt': ('fff3a6', 'f4e042', 'b07a1e'), 'sword2': ('ffffff', 'c9d2de', '8a95aa'), 'gate': ('c8a070', '8a5a3a', '5a3a26'),
     'people': ('ffd8b8', '4c7fd6', '30509c'), 'target': ('ffb0a0', 'e04a3a', '9a2a2a'),
+    'lock': ('e8e4f0', 'f4c542', 'b07a1e'), 'pin': ('ffb0a0', 'e04a3a', '9a2a2a'), 'heal': ('c8ffd0', '4fc85a', '2a7a40'),
+    'card': ('fff6dc', 'c8a070', '8a5a3a'), 'fist': ('ffe0c8', 'e0a070', '9a6040'), 'gift': ('fff3a6', 'e04a3a', '9a2a2a'),
+    'chat': ('ffffff', 'a8a4bc', '6a6480'),
 }
 ICON_ORDER = list(ICONS.keys())
 

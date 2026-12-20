@@ -9,7 +9,7 @@ const DATA = {
 	5: {"name": "순욱", "faction": 1, "rank": 4, "role": "왕좌지재", "kind": "storm", "damage": 1750.0, "rate": 0.85, "range": 285.0, "skill": "천하경략 · 대범위 공격 + 둔화"},
 	6: {"name": "손권", "faction": 2, "rank": 2, "role": "군주", "kind": "aura", "damage": 140.0, "rate": 0.75, "range": 180.0, "skill": "강동의 왕 · 주변 아군 공격력 +20%"},
 	7: {"name": "감녕", "faction": 2, "rank": 2, "role": "궁장", "kind": "rapid", "damage": 115.0, "rate": 0.48, "range": 205.0, "skill": "금범의 화살 · 빠른 원거리 사격"},
-	8: {"name": "주유", "faction": 2, "rank": 4, "role": "적벽의 지휘자", "kind": "fire", "damage": 1550.0, "rate": 0.7, "range": 285.0, "skill": "적벽대화계 · 대범위 화염 + 지속 피해"},
+	8: {"name": "주유", "faction": 2, "rank": 4, "role": "적벽의 지휘자", "kind": "fire", "damage": 1550.0, "rate": 0.7, "range": 285.0, "skill": "적벽대화계 · 대범위 화염 + 화상"},
 	9: {"name": "제갈량", "faction": 0, "rank": 3, "role": "와룡", "kind": "storm", "damage": 600.0, "rate": 0.7, "range": 245.0, "skill": "팔진도 · 광역 공격 + 둔화"},
 	10: {"name": "사마의", "faction": 1, "rank": 3, "role": "총사령", "kind": "storm", "damage": 760.0, "rate": 0.9, "range": 240.0, "skill": "귀모 · 광역 공격 + 둔화"},
 	11: {"name": "육손", "faction": 2, "rank": 3, "role": "대도독", "kind": "fire", "damage": 650.0, "rate": 0.75, "range": 240.0, "skill": "이릉화계 · 광역 화염 + 지속 피해"},
@@ -40,9 +40,25 @@ const DATA = {
 	203: {"name": "조조", "faction": 1, "rank": 5, "role": "난세의 패왕", "kind": "storm", "damage": 3800.0, "rate": 0.55, "range": 310.0, "skill": "천하패도 · 초광역 위압과 둔화", "art": 3},
 	204: {"name": "순욱", "faction": 1, "rank": 5, "role": "왕좌의 설계자", "kind": "storm", "damage": 3600.0, "rate": 0.55, "range": 325.0, "skill": "왕좌천략 · 초광역 공격과 둔화", "art": 5},
 	205: {"name": "사마의", "faction": 1, "rank": 5, "role": "천하의 귀모", "kind": "storm", "damage": 4600.0, "rate": 0.7, "range": 330.0, "skill": "천하귀모 · 초광역 공격과 둔화", "art": 10},
-	206: {"name": "주유", "faction": 2, "rank": 5, "role": "적벽의 화신", "kind": "fire", "damage": 3800.0, "rate": 0.5, "range": 320.0, "skill": "진 적벽대화계 · 초광역 화염과 지속 피해", "art": 8},
-	207: {"name": "손권", "faction": 2, "rank": 5, "role": "강동의 황제", "kind": "aura", "damage": 3200.0, "rate": 0.5, "range": 300.0, "skill": "강동천명 · 지휘 공격과 주변 아군 공격력 +20%", "art": 6},
+	206: {"name": "주유", "faction": 2, "rank": 5, "role": "적벽의 화신", "kind": "fire", "damage": 3800.0, "rate": 0.5, "range": 320.0, "skill": "진 적벽대화계 · 초광역 화염 + 화상", "art": 8},
+	207: {"name": "손권", "faction": 2, "rank": 5, "role": "강동의 황제", "kind": "aura", "damage": 3200.0, "rate": 0.5, "range": 300.0, "skill": "강동천명 · 지휘 공격 + 아군 공격력 +20%", "art": 6},
 	208: {"name": "육손", "faction": 2, "rank": 5, "role": "불꽃의 대도독", "kind": "fire", "damage": 4400.0, "rate": 0.65, "range": 330.0, "skill": "홍련이릉 · 초광역 화염과 지속 피해", "art": 11},
+	12: {"name": "방통", "faction": 0, "rank": 3, "role": "봉추", "kind": "fire", "damage": 640.0, "rate": 0.75, "range": 240.0, "skill": "연환계 · 광역 화염 + 지속 피해"},
+	13: {"name": "강유", "faction": 0, "rank": 3, "role": "기린아", "kind": "cleave", "damage": 680.0, "rate": 0.8, "range": 225.0, "skill": "북벌의 창 · 넓은 범위 베기"},
+	14: {"name": "곽가", "faction": 1, "rank": 3, "role": "귀재", "kind": "storm", "damage": 700.0, "rate": 0.8, "range": 245.0, "skill": "십승십패 · 광역 공격 + 둔화"},
+	27: {"name": "장합", "faction": 1, "rank": 3, "role": "하북의 명장", "kind": "rapid", "damage": 300.0, "rate": 0.42, "range": 230.0, "skill": "교병필승 · 매우 빠른 연속 사격"},
+	28: {"name": "손책", "faction": 2, "rank": 3, "role": "소패왕", "kind": "cleave", "damage": 720.0, "rate": 0.75, "range": 220.0, "skill": "소패왕의 돌격 · 넓은 범위 베기"},
+	29: {"name": "여몽", "faction": 2, "rank": 3, "role": "백의도강", "kind": "stun", "damage": 640.0, "rate": 0.8, "range": 200.0, "skill": "백의도강 · 매 4타 기절"},
+	103: {"name": "강유", "faction": 0, "rank": 4, "role": "담대한 계승자", "kind": "cleave", "damage": 1500.0, "rate": 0.65, "range": 230.0, "skill": "일계멸한 · 대범위 연속 베기", "art": 13},
+	104: {"name": "여몽", "faction": 2, "rank": 4, "role": "괄목상대", "kind": "stun", "damage": 1400.0, "rate": 0.7, "range": 220.0, "skill": "괄목상대 · 강타와 대범위 기절", "art": 29},
+	105: {"name": "장합", "faction": 1, "rank": 4, "role": "교묘한 용병", "kind": "rapid", "damage": 680.0, "rate": 0.36, "range": 255.0, "skill": "궁지기변 · 초고속 연사", "art": 27},
+	209: {"name": "유비", "faction": 0, "rank": 5, "role": "소열황제", "kind": "aura", "damage": 3400.0, "rate": 0.5, "range": 310.0, "skill": "도원의 맹세 · 아군 공격력 +20%", "art": 0},
+	210: {"name": "장비", "faction": 0, "rank": 5, "role": "만인지적", "kind": "stun", "damage": 4100.0, "rate": 0.6, "range": 260.0, "skill": "장판교 대갈 · 초광역 기절 강타", "art": 2},
+	211: {"name": "장료", "faction": 1, "rank": 5, "role": "합비의 귀신", "kind": "cleave", "damage": 4300.0, "rate": 0.55, "range": 260.0, "skill": "요래지제 · 초광역 돌파 베기", "art": 18},
+	212: {"name": "감녕", "faction": 2, "rank": 5, "role": "백기야습", "kind": "rapid", "damage": 2100.0, "rate": 0.3, "range": 290.0, "skill": "백기겁영 · 초고속 광역 연사", "art": 7},
+	213: {"name": "방통", "faction": 0, "rank": 5, "role": "봉황의 날개", "kind": "fire", "damage": 4300.0, "rate": 0.6, "range": 330.0, "skill": "연환천화 · 초광역 화염과 지속 피해", "art": 12},
+	214: {"name": "곽가", "faction": 1, "rank": 5, "role": "천명의 귀재", "kind": "storm", "damage": 4500.0, "rate": 0.6, "range": 330.0, "skill": "유책천하 · 초광역 공격과 둔화", "art": 14},
+	215: {"name": "손책", "faction": 2, "rank": 5, "role": "강동의 소패왕", "kind": "cleave", "damage": 4400.0, "rate": 0.55, "range": 255.0, "skill": "강동평정 · 초광역 돌격 베기", "art": 28},
 	40: {"name": "관평", "faction": 0, "rank": 1, "role": "창병", "kind": "melee", "damage": 48, "rate": 0.95, "range": 145.0, "skill": "근접전 · 단일 대상 공격", "art": 24},
 	41: {"name": "주창", "faction": 0, "rank": 1, "role": "보조 무장", "kind": "melee", "damage": 48, "rate": 0.95, "range": 145.0, "skill": "근접전 · 단일 대상 공격", "art": 25},
 	42: {"name": "미축", "faction": 0, "rank": 1, "role": "책사", "kind": "slow", "damage": 28, "rate": 0.95, "range": 180.0, "skill": "견제 · 적 이동 속도 35% 감소", "art": 26},
@@ -67,6 +83,8 @@ const COLORS = [Color("72bc96"), Color("82a9de"), Color("ed9a75")]
 const RANKS = ["흔함", "안흔함", "희귀", "전설", "히든", "초월"]
 const RANK_COLORS = [Color("f8f9fa"), Color("52b788"), Color("48cae4"), Color("c77dff"), Color("ffb703"), Color("ff728b")]
 const SUMMON_IDS = [24,25,26,30,31,32,36,37,38]
+# 전설 점괘 · 윤회단에서 나오는 전설 (조합 전용 히든·초월 제외)
+const LEGENDS = [9,10,11,12,13,14,27,28,29]
 const SUMMON_POOLS = [[24,25,26,30,31,32,36,37,38],[2,4,16,17,19,20,21,22,23,40,41,42,43,44,45,46,47,48],[0,1,3,6,7,18,300,301,302,303,304,305,306,307,308]]
 const MAX_LUCK_LEVEL = 10
 # Each recipe is shown only on its explicit base officer, never on support ingredients.
@@ -123,6 +141,22 @@ const RECIPES = [
 	{"result":206,"base":8,"materials":[[8,1],[11,1],[22,1]]},
 	{"result":207,"base":102,"materials":[[102,1],[11,1],[306,1]]},
 	{"result":208,"base":11,"materials":[[11,2],[8,1],[38,1]]},
+	{"result":12,"base":42,"materials":[[42,1],[307,1],[300,1]]},
+	{"result":13,"base":301,"materials":[[301,1],[1,1],[40,1]]},
+	{"result":14,"base":3,"materials":[[3,1],[305,1],[44,1]]},
+	{"result":27,"base":18,"materials":[[18,1],[303,1],[43,1]]},
+	{"result":28,"base":306,"materials":[[306,1],[6,1],[46,1]]},
+	{"result":29,"base":308,"materials":[[308,1],[7,1],[48,1]]},
+	{"result":103,"base":13,"materials":[[13,1],[9,1],[302,1]]},
+	{"result":104,"base":29,"materials":[[29,1],[11,1],[304,1]]},
+	{"result":105,"base":27,"materials":[[27,1],[14,1],[306,1]]},
+	{"result":209,"base":0,"materials":[[0,1],[101,1],[302,1]]},
+	{"result":210,"base":302,"materials":[[302,1],[15,1],[13,1]]},
+	{"result":211,"base":18,"materials":[[18,1],[105,1],[14,1]]},
+	{"result":212,"base":7,"materials":[[7,1],[104,1],[28,1]]},
+	{"result":213,"base":12,"materials":[[12,1],[8,1],[11,1]]},
+	{"result":214,"base":14,"materials":[[14,1],[5,1],[10,1]]},
+	{"result":215,"base":28,"materials":[[28,1],[102,1],[29,1]]},
 ]
 static func all_recipes() -> Array:
 	return RECIPES.duplicate(true)
@@ -135,7 +169,7 @@ static func title(id:int) -> String:
 static func art_id(id:int) -> int:
 	return data(id).get("art",id)
 static func summon_odds(luck_level:int=0) -> Array:
-	var level:=clampi(luck_level,0,MAX_LUCK_LEVEL)
+	var level:=clampi(luck_level,0,MAX_LUCK_LEVEL+4)
 	return [8000-level*130,1700+level*100,300+level*30]
 static func summon_rank(roll:int, luck_level:int=0) -> int:
 	var odds:=summon_odds(luck_level)
