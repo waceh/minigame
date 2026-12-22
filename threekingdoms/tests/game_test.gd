@@ -61,6 +61,7 @@ func run() -> void:
 	test_awaken()
 	test_run_modes()
 	test_hints()
+	await test_storage()
 	test_sell_and_train()
 	test_gamble_and_challenge()
 	test_missions()
@@ -104,7 +105,11 @@ func test_summon() -> void:
 	game.gold = 99999
 	while game.units.size() < game.MAX_UNITS:
 		game.summon()
-	ok(not game.summon(), "병력 한도 %d" % game.MAX_UNITS)
+	ok(game.units.size() == game.MAX_UNITS, "전장 한도 %d" % game.MAX_UNITS)
+	ok(game.summon() and game.bench.size() == 1 and game.units.size() == game.MAX_UNITS, "전장이 가득 차면 보관소로 소환")
+	for i in range(150):
+		game.summon()
+	ok(game.bench.size() == 151, "보관소는 한도가 없다 (%d)" % game.bench.size())
 
 func test_craft() -> void:
 	fresh()
@@ -354,6 +359,126 @@ func test_awaken() -> void:
 	ok(game.missions_done.has("awaken"), "각성 미션")
 	var weak := put(9)
 	ok(not game.exec(0, ["awaken", weak.uid]), "초월이 아니면 각성 못 한다")
+
+func click_btn(pos: Vector2, button: int = MOUSE_BUTTON_LEFT) -> void:
+	for pressed in [true, false]:
+		var ev := InputEventMouseButton.new()
+		ev.button_index = button
+		ev.pressed = pressed
+		ev.position = pos
+		game._input(ev)
+
+func test_storage() -> void:
+	fresh()
+	game.gold = 99999
+	# 흔함 자동 보관
+	ok(game.exec(0, ["auto_store", true]) and game.auto_store, "흔함 자동 보관 켜기")
+	for i in range(30):
+		game.summon()
+	var commons_on_field: int = game.units.filter(func(u): return int(u.rank) == 0).size()
+	var commons_in_store: int = game.bench.filter(func(u): return int(u.rank) == 0).size()
+	ok(commons_on_field == 0 and commons_in_store > 0, "흔함은 보관소로 (보관 %d)" % commons_in_store)
+	ok(game.bench.filter(func(u): return int(u.rank) > 0).is_empty(), "안흔함 이상은 전장으로")
+	game.exec(0, ["auto_store", false])
+	var nb: int = game.bench.size()
+	for i in range(3):
+		game.summon()
+	ok(game.bench.size() == nb, "끄면 다시 전장으로")
+	# 보관소 자리 순서: 높은 등급 먼저, 같은 장수끼리
+	fresh()
+	for id in [24, 16, 24, 25, 0, 24]:
+		var u: Dictionary = put(id)
+		game.bench_store([u.uid])
+	var order: Array = game.store_order(game.bench).map(func(u): return int(u.id))
+	ok(int(R.data(order[0]).rank) >= int(R.data(order[order.size() - 1]).rank), "보관소는 높은 등급 먼저 (%s)" % str(order))
+	var first := order.find(24)
+	ok(order.slice(first, first + 3) == [24, 24, 24], "같은 장수는 붙어 있다")
+	var slots: Dictionary = game.store_slots(0)
+	ok(slots.size() == game.bench.size(), "보관소 자리")
+	var tiles: Array = game.store_tiles(0)
+	ok(tiles.size() == 4, "같은 장수는 한 칸에 (%d칸)" % tiles.size())
+	var b0: Dictionary = game.store_order(game.bench)[first]
+	ok(slots[b0.uid] == slots[game.store_order(game.bench)[first + 2].uid], "같은 장수는 같은 자리")
+	# 보관소에서 고르기
+	game.select_store_at(slots[b0.uid] + Vector2(0, -30), false, false)
+	ok(game.selection == [b0.uid] and game.selection_in_store(), "보관소 칸 클릭: 한 명")
+	game.select_store_at(slots[b0.uid] + Vector2(0, -30), true, false)
+	ok(game.selection.size() == 2, "Shift 클릭: 한 명 더")
+	game.select_store_at(slots[b0.uid] + Vector2(0, -30), false, true)
+	ok(game.selection.size() == 3, "더블클릭: 같은 장수 모두")
+	game.box_select_store(Rect2(0, 0, 1280, 560), false)
+	ok(game.selection.size() == game.bench.size(), "보관소 드래그 고르기")
+	ok(not game.any_unit(game.selected).is_empty(), "고른 보관소 장수 정보")
+	# 전장으로 출전 (우클릭한 곳 근처)
+	game.select_store_at(slots[b0.uid] + Vector2(0, -30), false, false)
+	var target := Vector2(300, 400)
+	ok(game.exec(0, ["deploy", [b0.uid], target.x, target.y]), "보관소 → 전장")
+	var dep: Dictionary = game.unit_by_uid(b0.uid)
+	ok(not dep.is_empty() and dep.anchor.distance_to(target) < 160, "우클릭한 곳으로 나온다")
+	ok(game.selection == [b0.uid] and not game.selection_in_store(), "나온 장수가 계속 선택된다")
+	game.store_or_deploy()
+	ok(game.bench_index(b0.uid) >= 0, "V: 전장 → 보관소")
+	game.selection = [b0.uid]
+	game.selected = b0.uid
+	game.store_or_deploy()
+	ok(game.unit_index(b0.uid) >= 0, "V: 보관소 → 전장")
+	# 보관소 장수 판매
+	var cheap: Dictionary = game.store_order(game.bench).back()
+	var g0: int = game.gold
+	game.selection = [cheap.uid]
+	game.selected = cheap.uid
+	ok(game.sell_selected() and game.gold > g0 and game.bench_index(cheap.uid) < 0, "보관소 장수 판매")
+	# 조합 화살표: 기준 장수가 보관소에만 있어도
+	fresh()
+	for i in range(3):
+		var u2: Dictionary = put(24)
+		game.bench_store([u2.uid])
+	game.refresh_ready()
+	var arrow := -1
+	for uid in game.ready_map:
+		if game.bench_index(uid) >= 0:
+			arrow = uid
+	ok(arrow >= 0, "보관소 장수에도 조합 화살표")
+	var at: Vector2 = game.store_slots(0)[arrow]
+	ok(game.ready_at(at + Vector2(0, -86), true) == arrow, "보관소 화살표 누르기")
+	# 화면: Tab으로 보관소, 남의 칸 아님
+	game.toggle_store_view()
+	ok(game.viewing_store() and not game.spectating() and game.quad_rect(2).size.x == 1280, "Tab: 보관소 크게 보기")
+	ok(game.my_quad_at(Vector2(640, 300)) == 2, "보관소 칸 누르기")
+	# 마우스: 보관소 장수를 고르고 전장에 우클릭
+	game.hud.window = ""
+	var su: Dictionary = game.bench[0]
+	var sp: Vector2 = game.field_to_screen(game.store_slots(0)[su.uid] + Vector2(0, -30), 2)
+	click(sp)
+	ok(game.selection.has(su.uid), "마우스로 보관소 장수 고르기")
+	game.toggle_zoom()
+	ok(not game.zoom and game.quad_rect(0).size.x == 640 and game.quad_rect(2).position.y > game.quad_rect(0).position.y, "작게 보기: 전장 위, 보관소 아래")
+	click_btn(game.field_to_screen(Vector2(640, 300), 0), MOUSE_BUTTON_RIGHT)
+	ok(game.unit_index(su.uid) >= 0, "전장에 우클릭하면 출전")
+	game.selection = [su.uid]
+	game.selected = su.uid
+	click_btn(game.field_to_screen(Vector2(640, 300), 2), MOUSE_BUTTON_RIGHT)
+	ok(game.bench_index(su.uid) >= 0, "보관소에 우클릭하면 보관")
+	game.toggle_zoom()
+	await draw_hud()
+	ok(true, "보관소 화면 그리기")
+	# 종류가 40을 넘으면 쪽으로 나눈다
+	fresh()
+	for id in R.DATA.keys().slice(0, 45):
+		game.gift_unit(id)
+	game.gift_unit(24)
+	ok(game.store_pages(0) == 2 and game.store_tiles(0).size() == 40, "40종이 넘으면 다음 쪽")
+	game.store_turn_page(1)
+	ok(game.store_tiles(0).size() == 5, "다음 쪽에 나머지")
+	game.store_turn_page(1)
+	ok(game.store_page == 0, "쪽 넘기기는 돈다")
+	# 윤회단: 칸을 누르면 그 장수 하나씩
+	game.hud.activate("altar_group", 24, true)
+	game.hud.activate("altar_group", 24, true)
+	ok(game.altar.size() == 2 and game.any_unit(game.altar[0]).id == 24 and game.any_unit(game.altar[1]).id == 24, "윤회단: 같은 장수 칸에서 하나씩")
+	game.toggle_store_view()
+	await draw_hud()
+	ok(true, "많은 보관소 그리기")
 
 func test_hints() -> void:
 	game.new_game(1)

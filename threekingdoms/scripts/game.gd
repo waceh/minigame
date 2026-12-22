@@ -18,8 +18,10 @@ const ENTRY := 144.0
 const LOOP := 2.0 * ((PR - PL) + (PB - PT))
 const CAMP := Rect2(150, 120, 980, 336)
 const SUMMON_POINT := Vector2(640, 284)
-const MAX_UNITS := 50
-const BENCH_MAX := 18
+const MAX_UNITS := 60
+# 보관소 (전장 아래 칸): 싸우지 않고 대기, 조합 재료로는 쓰인다. 한도 없음, 같은 장수는 한 칸에
+const STORE_COLS := 10
+const STORE_PER_PAGE := 40
 const ALTAR_UP := [0.12, 0.08, 0.04]   # 윤회단에서 한 단계 위가 나올 확률 (흔함/안흔함/희귀)
 const WAVES := 30
 const WAVE_TIME := 30.0
@@ -32,11 +34,11 @@ const RUN_PATH := "user://tk_run_v1.dat"     # 혼자 하던 판 이어하기
 const RING := [0, 1, 3, 2]
 const MAX_SEATS := 2      # 4인은 웹에서 너무 무거워 2인으로
 const SEAT_KEYS := ["gold", "jade", "units", "bench", "altar", "upgrades", "kills", "merges", "summons", "gambles",
-	"challenge_kills", "challenge_cd", "missions_done", "shots", "mission_timer", "boons", "offers"]
+	"challenge_kills", "challenge_cd", "missions_done", "shots", "mission_timer", "boons", "offers", "auto_store"]
 const TICK := 1.0 / 60.0
 const TURN_STEPS := 6     # 서버 턴(0.1초)마다 시뮬레이션 6번
 # 밸런스 값 (tests/balance_sim.gd로 조정)
-var HP_GROWTH := 1.22
+var HP_GROWTH := 1.23
 var WAVE_COUNT := 38.0
 var BOSS_BASE := 20.0
 var BOSS_PER := 0.7
@@ -71,7 +73,8 @@ var spawn_cd := 0.0
 var boss_time := 0.0
 var boss_uid := -1
 var units: Array = []
-var bench: Array = []      # 병영: 싸우지 않고 대기하는 장수 (조합 재료로는 쓰인다)
+var bench: Array = []      # 보관소: 싸우지 않고 대기하는 장수 (조합 재료로는 쓰인다)
+var auto_store := false     # 소환한 흔함 장수를 곧장 보관소로
 var altar: Array = []      # 윤회단에 올린 병영 장수 uid (최대 3)
 var enemies: Array = []
 var emap: Dictionary = {}   # uid → 적 (빠른 찾기)
@@ -103,8 +106,10 @@ var local_seat := 0
 var fx_q := 0
 var multi := false
 var net
-var zoom := true          # 멀티: true면 한 칸만 크게(기본), false면 2×2 네 칸
-var view_q := 0           # 크게 보고 있는 칸 (남의 칸이면 구경만)
+var zoom := true          # true면 한 칸만 크게(기본), false면 칸을 모두 작게 (위: 전장, 아래: 보관소)
+var view_q := 0           # 크게 보고 있는 칸 0·1 전장, 2·3 보관소 (남의 칸이면 구경만)
+var drag_q := 0           # 드래그를 시작한 칸
+var store_page := 0       # 보관소 쪽 (장수 종류가 40을 넘으면)
 var boss_uids: Array = []
 var seat_phase := false
 var enemies_all: Array = []
@@ -312,6 +317,8 @@ func new_game(difficulty: int = 1, seat_list: Array = [], me_seat: int = 0, week
 	zoom = true
 	view_q = local_seat
 	layout_fields()
+	if not multi:
+		auto_store = bool(save.get("auto_store", false))
 	state = "play"
 	paused = false
 	speed = 1
@@ -433,7 +440,7 @@ func enemy_cap() -> int:
 func new_seat() -> Dictionary:
 	return {"gold": 100, "jade": 0, "units": [], "bench": [], "altar": [], "upgrades": [0, 0, 0, 0], "kills": 0,
 		"merges": 0, "summons": 0, "gambles": 0, "challenge_kills": 0, "challenge_cd": [0.0, 0.0, 0.0, 0.0],
-		"missions_done": {}, "shots": [], "mission_timer": 0.0, "boons": {}, "offers": []}
+		"missions_done": {}, "shots": [], "mission_timer": 0.0, "boons": {}, "offers": [], "auto_store": false}
 
 func load_seat(s: int) -> void:
 	var d: Dictionary = seats[s]
@@ -464,6 +471,70 @@ func seat_units(s: int) -> Array:
 		return []
 	return units if s == cur else seats[s].units
 
+func seat_bench(s: int) -> Array:
+	if s >= seats.size():
+		return []
+	return bench if s == cur else seats[s].bench
+
+func store_order(list: Array) -> Array:
+	"""보관소 자리 순서: 높은 등급 먼저, 같은 장수끼리 붙여서"""
+	var out := list.duplicate()
+	out.sort_custom(func(a, b):
+		if int(a.rank) != int(b.rank):
+			return int(a.rank) > int(b.rank)
+		if int(a.id) != int(b.id):
+			return int(a.id) < int(b.id)
+		return int(a.uid) < int(b.uid))
+	return out
+
+static func store_slot(i: int) -> Vector2:
+	return Vector2(100 + (i % STORE_COLS) * 120, 160 + (i / STORE_COLS) * 114)
+
+func store_groups(s: int) -> Array:
+	"""보관소의 장수를 종류별로 묶는다: [{id, rank, uids, unit}] (높은 등급 먼저)"""
+	var by := {}
+	var out: Array = []
+	for u in store_order(seat_bench(s)):
+		if not by.has(u.id):
+			by[u.id] = {"id": int(u.id), "rank": int(u.rank), "uids": [], "unit": u}
+			out.append(by[u.id])
+		by[u.id].uids.append(u.uid)
+		if u.get("awk", false):
+			by[u.id].unit = u
+	return out
+
+func store_pages(s: int) -> int:
+	return maxi(1, int(ceil(store_groups(s).size() / float(STORE_PER_PAGE))))
+
+func store_tiles(s: int) -> Array:
+	"""지금 쪽에 보이는 칸들 (각 묶음에 pos를 붙여서)"""
+	var groups := store_groups(s)
+	var page := 0
+	if s == local_seat:
+		store_page = clampi(store_page, 0, maxi(0, int(ceil(groups.size() / float(STORE_PER_PAGE))) - 1))
+		page = store_page
+	var out: Array = []
+	for i in range(page * STORE_PER_PAGE, mini(groups.size(), (page + 1) * STORE_PER_PAGE)):
+		var g: Dictionary = groups[i]
+		g.pos = store_slot(i - page * STORE_PER_PAGE)
+		out.append(g)
+	return out
+
+func store_slots(s: int) -> Dictionary:
+	"""uid → 보관소 칸 자리 (화면용, 같은 장수는 같은 칸)"""
+	var out := {}
+	for g in store_tiles(s):
+		for uid in g.uids:
+			out[uid] = g.pos
+	return out
+
+static func store_mat(pos: Vector2) -> Rect2:
+	return Rect2(pos + Vector2(-54, -98), Vector2(108, 110))
+
+func store_turn_page(d: int) -> void:
+	var n := store_pages(local_seat)
+	store_page = (store_page + d + n) % n
+
 func seat_shots(s: int) -> Array:
 	if s >= seats.size():
 		return []
@@ -482,37 +553,60 @@ func next_seat(q: int) -> int:
 	var i := ring.find(q)
 	return ring[(i + 1) % ring.size()] if i >= 0 else q
 
+# 칸: 0·1은 자리별 전장, 2·3은 그 아래 보관소 (1 2 / 3 4)
+static func store_q(s: int) -> int:
+	return s + 2
+
+static func quad_seat(q: int) -> int:
+	return q - 2 if q >= 2 else q
+
+func quad_used(q: int) -> bool:
+	return active.has(quad_seat(q)) if multi else quad_seat(q) == 0
+
 func quad_rect(q: int) -> Rect2:
-	if not multi:
-		return Rect2(0, FIELD_Y, 1280, FIELD_H)
 	if zoom:
 		return Rect2(0, FIELD_Y, 1280, FIELD_H) if q == view_q else Rect2()
-	# 둘이면 좌우로 나란히 (세로 가운데)
-	return Rect2((q % 2) * 640, FIELD_Y + 140 + (q / 2) * 280, 640, 280)
+	if not multi:
+		# 혼자: 전장 위, 보관소 아래 (가운데 한 줄)
+		return Rect2(320, FIELD_Y + (q / 2) * 280, 640, 280) if q % 2 == 0 else Rect2()
+	return Rect2((q % 2) * 640, FIELD_Y + (q / 2) * 280, 640, 280)
+
+func quad_at(p: Vector2) -> int:
+	for q in range(4):
+		var r := quad_rect(q)
+		if r.size.x > 0 and quad_used(q) and r.has_point(p):
+			return q
+	return -1
 
 func field_scale() -> float:
-	return 0.5 if multi and not zoom else 1.0
+	return 1.0 if zoom else 0.5
 
 func layout_fields() -> void:
 	for q in range(boxes.size()):
 		var r := quad_rect(q)
-		var show: bool = r.size.x > 0 and (active.has(q) or (q == 0 and not multi))
+		var show: bool = r.size.x > 0 and quad_used(q)
 		boxes[q].visible = show
 		boxes[q].position = r.position
 		boxes[q].size = r.size if r.size.x > 0 else Vector2(1, 1)
 		fields[q].scale = Vector2.ONE * (r.size.x / 1280.0 if r.size.x > 0 else 1.0)
 
 func toggle_zoom() -> void:
-	if not multi:
-		return
 	zoom = not zoom
 	view_q = local_seat
 	layout_fields()
 	dragging = false
 
+func toggle_store_view() -> void:
+	"""내 전장 ↔ 내 보관소 (Tab)"""
+	zoom = true
+	view_q = local_seat if view_q == store_q(local_seat) else store_q(local_seat)
+	layout_fields()
+	dragging = false
+	cancel_order()
+
 func view_seat(q: int) -> void:
 	"""미니맵에서 고른 칸을 크게 본다. 남의 칸은 구경만"""
-	if not multi or not active.has(q):
+	if q < 0 or q > 3 or not quad_used(q):
 		return
 	zoom = true
 	view_q = q
@@ -522,7 +616,10 @@ func view_seat(q: int) -> void:
 		cancel_order()
 
 func spectating() -> bool:
-	return multi and zoom and view_q != local_seat
+	return zoom and view_q != local_seat and view_q != store_q(local_seat)
+
+func viewing_store() -> bool:
+	return zoom and view_q == store_q(local_seat)
 
 # ───────────── 길 ─────────────
 func path_pos(d: float) -> Vector2:
@@ -637,19 +734,35 @@ func summon() -> bool:
 	if gold < summon_cost():
 		notify("금화가 부족합니다 (소환 %d금)" % summon_cost(), true)
 		return false
-	if units.size() >= MAX_UNITS:
-		notify("병력이 가득 찼습니다. 조합하거나 판매하세요.", true)
-		return false
+	var field_full := units.size() >= MAX_UNITS
 	gold -= summon_cost()
 	summons += 1
 	var rank := R.summon_rank(rng.randi_range(0, 9999), luck_level())
 	var pool: Array = R.SUMMON_POOLS[rank]
 	var id: int = pool[rng.randi_range(0, pool.size() - 1)]
+	if field_full or (auto_store and rank == 0):
+		# 보관소로 곧장
+		var b := make_unit(id, SUMMON_POINT)
+		b.investment = summon_cost()
+		bench.append(b)
+		discover(id)
+		if sfx:
+			sfx.play("summon%d" % mini(b.rank, 5))
+		if me():
+			if field:
+				field.float_text(SUMMON_POINT + Vector2(0, -40), "%s → 보관소" % R.data(id).name, P_STORE)
+			if hud:
+				hud.on_stored(b, field_full)
+				if b.rank >= 1:
+					hud.unit_banner(b.id, "소환")
+		return true
 	var u := add_unit(id, SUMMON_POINT, free_spot())
 	u.investment = summon_cost()
 	select_only(u.uid)
 	announce_unit(u, "소환")
 	return true
+
+const P_STORE := Color("8cffc0")
 
 func announce_unit(u: Dictionary, how: String) -> void:
 	if field:
@@ -670,7 +783,7 @@ func recipe_units(recipe: Dictionary, prefer: int = -2) -> Array:
 	"""재료로 쓸 장수 uid 목록 (부족하면 빈 배열). 선택한 기준 장수를 먼저 쓴다."""
 	var used: Array = []
 	var base_uid := -1
-	var sel := unit_by_uid(selected if prefer == -2 else prefer)
+	var sel := any_unit(selected if prefer == -2 else prefer)
 	if not sel.is_empty() and sel.id == recipe.base:
 		base_uid = sel.uid
 	for m in recipe.materials:
@@ -767,7 +880,7 @@ func craft(index: int, prefer: int = -2) -> bool:
 				sfx.play("merge" if b.rank < 3 else "legend")
 			if hud and me():
 				hud.unit_banner(b.id, "조합")
-				hud.toast("병력이 가득 차 %s은(는) 병영에 들어갔습니다" % R.title(b.id), Color("8cffc0"))
+				hud.toast("전장이 가득 차 %s은(는) 보관소에 들어갔습니다" % R.title(b.id), Color("8cffc0"))
 			return true
 	var p := add_unit(recipe.result, pos, spot, invest)
 	p.moving = from_bench
@@ -814,9 +927,6 @@ func bench_store(uids: Array) -> int:
 		return 0
 	var n := 0
 	for uid in uids:
-		if bench.size() >= BENCH_MAX:
-			notify("병영이 가득 찼습니다 (%d명)" % BENCH_MAX, true)
-			break
 		var i := unit_index(uid)
 		if i < 0:
 			continue
@@ -830,8 +940,10 @@ func bench_store(uids: Array) -> int:
 		n += 1
 		if field:
 			field.sparkle(u.pos, Color("8cffc0"), 8)
-			field.float_text(u.pos + Vector2(0, -34), "병영", Color("8cffc0"))
+			field.float_text(u.pos + Vector2(0, -34), "보관소", Color("8cffc0"))
 	if n > 0:
+		if me():
+			selection = selection.filter(func(uid): return unit_index(uid) >= 0)
 		prune_selection()
 		if sfx:
 			sfx.play("click")
@@ -839,12 +951,35 @@ func bench_store(uids: Array) -> int:
 
 func bench_store_selected() -> int:
 	if selection.is_empty():
-		notify("병영에 보낼 장수를 먼저 고르세요", true)
+		notify("보관소에 보낼 장수를 먼저 고르세요", true)
+		return 0
+	var ids: Array = selection.filter(func(uid): return unit_index(uid) >= 0)
+	if ids.is_empty():
 		return 0
 	if multi:
-		issue(["store", selection.duplicate()])
-		return selection.size()
-	return bench_store(selection.duplicate())
+		issue(["store", ids])
+		return ids.size()
+	return bench_store(ids)
+
+func store_or_deploy() -> void:
+	"""V: 전장 장수는 보관소로, 보관소 장수는 전장으로"""
+	if selection_in_store():
+		deploy_selected()
+	else:
+		bench_store_selected()
+
+func selection_in_store() -> bool:
+	return not selection.is_empty() and bench_index(selection[0]) >= 0
+
+func deploy_selected(target = null) -> void:
+	var ids: Array = selection.filter(func(uid): return bench_index(uid) >= 0)
+	if ids.is_empty():
+		notify("보관소에서 내보낼 장수를 먼저 고르세요", true)
+		return
+	var c: Array = ["deploy", ids]
+	if target is Vector2:
+		c.append_array([target.x, target.y])
+	issue(c)
 
 func bench_store_rank(rank: int) -> int:
 	var uids: Array = []
@@ -856,14 +991,30 @@ func bench_store_rank(rank: int) -> int:
 		return 0
 	return bench_store(uids)
 
-func bench_deploy(uid: int) -> bool:
+func bench_deploy_many(uids: Array, near = null) -> int:
+	var n := 0
+	for uid in uids:
+		if units.size() >= MAX_UNITS:
+			notify("전장이 가득 찼습니다 (%d명)" % MAX_UNITS, true)
+			break
+		if bench_deploy(uid, near):
+			n += 1
+	if n > 0 and me():
+		selection = selection.filter(func(x): return unit_index(x) >= 0 or not uids.has(x))
+		for uid in uids:
+			if unit_index(uid) >= 0 and not selection.has(uid):
+				selection.append(uid)
+		selected = selection[0] if not selection.is_empty() else -1
+	return n
+
+func bench_deploy(uid: int, near = null) -> bool:
 	if not can_play():
 		return false
 	var i := bench_index(uid)
 	if i < 0:
 		return false
 	if units.size() >= MAX_UNITS:
-		notify("병력이 가득 찼습니다. 조합하거나 판매하세요.", true)
+		notify("전장이 가득 찼습니다. 조합하거나 판매하세요.", true)
 		if sfx:
 			sfx.play("deny")
 		return false
@@ -871,7 +1022,7 @@ func bench_deploy(uid: int) -> bool:
 	bench.remove_at(i)
 	altar.erase(uid)
 	u.pos = SUMMON_POINT
-	u.anchor = free_spot()
+	u.anchor = free_spot(near if near is Vector2 else SUMMON_POINT)
 	u.moving = true
 	u.order = "guard"
 	units.append(u)
@@ -935,7 +1086,7 @@ func altar_auto(skip: Array = []) -> bool:
 				break
 			altar.append(u.uid)
 		return true
-	notify("병영에 같은 등급(희귀 이하) 장수가 셋 이상 있어야 합니다", true)
+	notify("보관소에 같은 등급(희귀 이하) 장수가 셋 이상 있어야 합니다", true)
 	return false
 
 func altar_pool(rank: int) -> Array:
@@ -1033,16 +1184,10 @@ func pick_boon(slot: int) -> bool:
 const P_GOLD := Color("ffd166")
 
 func gift_unit(id: int) -> void:
-	"""병영에 장수를 넣는다 (병영이 차면 필드, 둘 다 차면 그만)"""
+	"""보관소에 장수를 넣는다"""
 	var u := make_unit(id, SUMMON_POINT)
 	u.investment = R.material_cost(id)
-	if bench.size() < BENCH_MAX:
-		bench.append(u)
-	elif units.size() < MAX_UNITS:
-		u.anchor = free_spot()
-		units.append(u)
-	else:
-		return
+	bench.append(u)
 	discover(id)
 
 # ───────────── 각성: 초월 장수의 마지막 단계 ─────────────
@@ -1132,9 +1277,6 @@ func gift_to_partner(uid: int) -> bool:
 	if u.is_empty():
 		return false
 	var dest: Array = seats[to].bench
-	if dest.size() >= BENCH_MAX:
-		notify("%s의 병영이 가득 찼습니다" % seat_names[to], true)
-		return false
 	units = units.filter(func(x): return x.uid != uid)
 	bench = bench.filter(func(x): return x.uid != uid)
 	altar.erase(uid)
@@ -1149,9 +1291,9 @@ func gift_to_partner(uid: int) -> bool:
 	dest.append(u)
 	if hud:
 		if me():
-			hud.toast("%s을(를) %s의 병영으로 보냈습니다" % [R.title(u.id), seat_names[to]], Color("8cffc0"))
+			hud.toast("%s을(를) %s의 보관소로 보냈습니다" % [R.title(u.id), seat_names[to]], Color("8cffc0"))
 		elif local_seat == to:
-			hud.toast("%s이(가) %s을(를) 보냈습니다! (병영 K)" % [seat_names[cur], R.title(u.id)], Color("8cffc0"))
+			hud.toast("%s이(가) %s을(를) 보냈습니다! (보관소 Tab)" % [seat_names[cur], R.title(u.id)], Color("8cffc0"))
 			hud.unit_banner(u.id, "선물")
 	return true
 
@@ -1170,18 +1312,25 @@ func sell(uid: int) -> bool:
 	if not can_play():
 		return false
 	var i := unit_index(uid)
-	if i < 0:
+	var bi := bench_index(uid)
+	if i < 0 and bi < 0:
 		return false
-	var u: Dictionary = units[i]
+	var u: Dictionary = units[i] if i >= 0 else bench[bi]
 	var value := sell_value(u)
 	gold += value
-	units.remove_at(i)
+	if i >= 0:
+		units.remove_at(i)
+	else:
+		bench.remove_at(bi)
+		altar.erase(uid)
 	if me():
 		selection.erase(uid)
 		selected = selection[0] if not selection.is_empty() else -1
-	if field:
-		field.float_text(u.pos + Vector2(0, -30), "+%d" % value, Color("ffe066"))
-		field.sparkle(u.pos, Color("ffe066"), 10)
+	var f = field if i >= 0 else (fields[store_q(cur)] if store_q(cur) < fields.size() else null)
+	var at: Vector2 = u.pos if i >= 0 else store_slots(cur).get(uid, store_slot(0))
+	if f:
+		f.float_text(at + Vector2(0, -30), "+%d" % value, Color("ffe066"))
+		f.sparkle(at, Color("ffe066"), 10)
 	if sfx:
 		sfx.play("coin")
 	return true
@@ -1189,7 +1338,7 @@ func sell(uid: int) -> bool:
 func sell_selected() -> bool:
 	if selected < 0:
 		return false
-	var u := unit_by_uid(selected)
+	var u := any_unit(selected)
 	if u.is_empty():
 		return false
 	if locked.has(selected):
@@ -2112,9 +2261,10 @@ func check_missions() -> void:
 
 # ───────────── 명령 ─────────────
 func selected_units() -> Array:
+	"""고른 장수 (전장이든 보관소든)"""
 	var out: Array = []
 	for uid in selection:
-		var u := unit_by_uid(uid)
+		var u := any_unit(uid)
 		if not u.is_empty():
 			out.append(u)
 	return out
@@ -2122,13 +2272,13 @@ func selected_units() -> Array:
 func prune_selection() -> void:
 	if not me():
 		return
-	selection = selection.filter(func(uid): return unit_index(uid) >= 0)
+	selection = selection.filter(func(uid): return unit_index(uid) >= 0 or bench_index(uid) >= 0)
 	if not selection.has(selected):
 		selected = selection[0] if not selection.is_empty() else -1
 
 func units_from(uids) -> Array:
 	if uids == null:
-		return selected_units()
+		return selected_units().filter(func(u): return unit_index(u.uid) >= 0)
 	var out: Array = []
 	for uid in uids:
 		var u := unit_by_uid(int(uid))
@@ -2234,6 +2384,8 @@ func select_at(point: Vector2, additive: bool, double: bool) -> void:
 				selection.append(o.uid)
 		selected = u.uid
 		return
+	if selection_in_store():
+		additive = false
 	if additive:
 		if selection.has(u.uid):
 			selection.erase(u.uid)
@@ -2247,8 +2399,64 @@ func select_at(point: Vector2, additive: bool, double: bool) -> void:
 	if sfx:
 		sfx.play("select", 1.0 + u.rank * 0.05)
 
+# 보관소 고르기 (같은 장수는 한 칸)
+func store_tile_at(point: Vector2) -> Dictionary:
+	for t in store_tiles(local_seat):
+		if store_mat(t.pos).has_point(point):
+			return t
+	return {}
+
+func store_unit_at(point: Vector2) -> Dictionary:
+	var t := store_tile_at(point)
+	return any_unit(t.uids[0]) if not t.is_empty() else {}
+
+func select_store_at(point: Vector2, additive: bool, double: bool) -> void:
+	"""클릭: 그 칸의 한 명 · Shift: 한 명 더 · 더블클릭: 그 칸 모두"""
+	var t := store_tile_at(point)
+	if not selection_in_store():
+		selection.clear()
+	if t.is_empty():
+		if not additive:
+			selection.clear()
+			selected = -1
+		return
+	var uids: Array = t.uids
+	var pick: int = uids[0]
+	if double:
+		if not additive:
+			selection.clear()
+		for uid in uids:
+			if not selection.has(uid):
+				selection.append(uid)
+	elif additive:
+		var next := -1
+		for uid in uids:
+			if not selection.has(uid):
+				next = uid
+				break
+		if next >= 0:
+			selection.append(next)
+			pick = next
+		else:
+			selection = selection.filter(func(x): return not uids.has(x))
+	else:
+		selection = [pick]
+	selected = pick if selection.has(pick) else (selection[0] if not selection.is_empty() else -1)
+	if sfx:
+		sfx.play("select", 1.0 + int(t.rank) * 0.05)
+
+func box_select_store(rect: Rect2, additive: bool) -> void:
+	if not additive or not selection_in_store():
+		selection.clear()
+	for t in store_tiles(local_seat):
+		if rect.intersects(store_mat(t.pos)):
+			for uid in t.uids:
+				if not selection.has(uid):
+					selection.append(uid)
+	selected = selection[0] if not selection.is_empty() else -1
+
 func box_select(rect: Rect2, additive: bool) -> void:
-	if not additive:
+	if not additive or selection_in_store():
 		selection.clear()
 	for u in units:
 		if rect.grow(8).has_point(u.pos + Vector2(0, -14)) and not selection.has(u.uid):
@@ -2259,7 +2467,7 @@ func box_select(rect: Rect2, additive: bool) -> void:
 
 func select_all() -> void:
 	selection.clear()
-	for u in units:
+	for u in (bench if viewing_store() else units):
 		selection.append(u.uid)
 	selected = selection[0] if not selection.is_empty() else -1
 
@@ -2308,7 +2516,7 @@ func ids_of(v) -> Array:
 
 # 명령별 필요한 인자 수 (잘못된 명령이 와도 모두의 게임이 멈추지 않게)
 const CMD_ARGS := {"summon": 1, "sell": 2, "craft": 3, "stop": 2, "hold": 2, "move": 5, "focus": 3, "train": 2, "gamble": 2,
-	"challenge": 2, "next": 1, "store": 2, "store_rank": 2, "deploy": 2, "deploy_all": 1, "altar": 2, "altar_auto": 1,
+	"challenge": 2, "next": 1, "store": 2, "store_rank": 2, "deploy": 2, "deploy_all": 1, "altar": 2, "altar_auto": 1, "auto_store": 2,
 	"spin": 1, "pause": 1, "speed": 1, "leave": 1, "boon": 2, "give": 2, "gift": 2, "ping": 2, "awaken": 2}
 
 func exec(s: int, c: Array) -> bool:
@@ -2344,7 +2552,12 @@ func exec(s: int, c: Array) -> bool:
 		"next": ok = call_next_wave()
 		"store": ok = bench_store(ids_of(c[1])) > 0
 		"store_rank": ok = bench_store_rank(int(c[1])) > 0
-		"deploy": ok = bench_deploy(int(c[1]))
+		"deploy":
+			var near = Vector2(clampf(float(c[2]), PL, PR), clampf(float(c[3]), PT, PB)) if c.size() >= 4 else null
+			ok = bench_deploy_many(ids_of(c[1]) if c[1] is Array else [int(c[1])], near) > 0
+		"auto_store":
+			auto_store = bool(c[1])
+			ok = true
 		"deploy_all": ok = bench_deploy_all() > 0
 		"altar": ok = altar_toggle(int(c[1]))
 		"altar_auto": ok = altar_auto(c[1] if c.size() > 1 and c[1] is Array else [])
@@ -2377,6 +2590,8 @@ func start_multi(seed: int, difficulty: int, seat_list: Array, me_seat: int) -> 
 	elapsed = 0.0
 	mission_timer = 0.0
 	new_game(difficulty, seat_list, me_seat)
+	if bool(save.get("auto_store", false)):
+		issue(["auto_store", true])
 
 func on_turn(n: int, cmds: Array) -> void:
 	turn_queue.append([n, cmds])
@@ -2424,7 +2639,7 @@ func state_hash() -> String:
 		var ux := 0.0
 		for u in su:
 			ux += u.pos.x + u.pos.y
-		parts.append_array([seat_val(q, "gold"), seat_val(q, "jade"), su.size(), snappedf(ux, 0.01)])
+		parts.append_array([seat_val(q, "gold"), seat_val(q, "jade"), su.size(), seat_bench(q).size(), snappedf(ux, 0.01)])
 	return str(parts).md5_text().substr(0, 12)
 
 func on_net_closed(msg: String) -> void:
@@ -2454,10 +2669,11 @@ func refresh_ready() -> void:
 		# 화살표는 필드에 선 기준 장수 하나에만
 		var pick := -1
 		for uid in used:
-			var u := unit_by_uid(uid)
-			if not u.is_empty() and u.id == rc.base:
+			var u := any_unit(uid)
+			if not u.is_empty() and u.id == rc.base and (pick < 0 or unit_index(uid) >= 0):
 				pick = uid
-				break
+				if unit_index(uid) >= 0:
+					break
 		if pick < 0:
 			continue
 		if not ready_map.has(pick) or int(best[pick]) < score:
@@ -2510,6 +2726,13 @@ func expand_goal(id: int, depth: int, have: Dictionary, show: bool) -> float:
 				got += expand_goal(mid, depth + 1, have, show and c == 0 and depth < 2)
 	return got
 
+func toggle_auto_store() -> void:
+	var on := not auto_store
+	save["auto_store"] = on
+	write_save()
+	issue(["auto_store", on])
+	notify("흔함 장수를 소환하면 보관소로 보냅니다" if on else "소환한 장수가 전장으로 나옵니다")
+
 func toggle_lock() -> void:
 	var ids: Array = selection.duplicate() if not selection.is_empty() else ([selected] if selected >= 0 else [])
 	if ids.is_empty():
@@ -2525,23 +2748,35 @@ func toggle_lock() -> void:
 	if sfx:
 		sfx.play("click")
 
-func ready_at(p: Vector2) -> int:
+func ready_at(p: Vector2, in_store: bool = false) -> int:
 	"""머리 위 조합 화살표를 눌렀는지"""
+	var slots := store_slots(local_seat) if in_store else {}
 	for uid in ready_map:
-		var u := unit_by_uid(uid)
-		if not u.is_empty() and Rect2(u.pos + Vector2(-18, -104), Vector2(36, 36)).has_point(p):
+		var at = null
+		if in_store:
+			at = slots.get(uid)
+		else:
+			var u := unit_by_uid(uid)
+			if not u.is_empty():
+				at = u.pos
+		if at is Vector2 and Rect2(at + Vector2(-18, -96 if in_store else -104), Vector2(36, 36)).has_point(p):
 			return uid
 	return -1
 
 # ───────────── 입력 ─────────────
-func to_field(p: Vector2) -> Vector2:
-	var r := quad_rect(local_seat)
+func to_field(p: Vector2, q: int = -1) -> Vector2:
+	var r := quad_rect(local_seat if q < 0 else q)
 	return (p - r.position) / field_scale()
 
 func in_field(p: Vector2) -> bool:
 	if spectating():
 		return false
 	return quad_rect(local_seat).has_point(p)
+
+func my_quad_at(p: Vector2) -> int:
+	"""누른 곳이 내 전장(0·1)이나 내 보관소(2·3)면 그 칸"""
+	var q := quad_at(p)
+	return q if q == local_seat or q == store_q(local_seat) else -1
 
 func field_to_screen(p: Vector2, q: int = -1) -> Vector2:
 	var r := quad_rect(local_seat if q < 0 else q)
@@ -2567,6 +2802,7 @@ func _input(event: InputEvent) -> void:
 			KEY_H: issue(["hold", selection.duplicate()])
 			KEY_S: issue(["stop", selection.duplicate()])
 			KEY_Z: toggle_zoom()
+			KEY_TAB: toggle_store_view()
 			KEY_L: toggle_lock()
 			KEY_F1, KEY_F2: view_seat(event.physical_keycode - KEY_F1)
 			KEY_A:
@@ -2586,40 +2822,72 @@ func _input(event: InputEvent) -> void:
 	if paused:
 		return
 	if event is InputEventMouseButton:
-		var p := to_field(event.position)
-		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed and in_field(event.position):
+		var mq := my_quad_at(event.position)
+		var in_store := mq >= 2
+		if in_store and event.pressed and (event.button_index == MOUSE_BUTTON_WHEEL_DOWN or event.button_index == MOUSE_BUTTON_WHEEL_UP):
+			if store_pages(local_seat) > 1:
+				store_turn_page(1 if event.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1)
+			return
+		if event.button_index == MOUSE_BUTTON_RIGHT and event.pressed and mq >= 0:
 			cancel_order()
-			command_at(p)
+			var rp := to_field(event.position, mq)
+			if in_store:
+				# 전장 장수를 보관소 칸에 우클릭 → 보관
+				if not selection_in_store() and not selection.is_empty():
+					bench_store_selected()
+			elif selection_in_store():
+				# 보관소 장수를 전장에 우클릭 → 그쪽으로 출전
+				deploy_selected(rp)
+				if field:
+					field.move_marker(rp, false)
+			else:
+				command_at(rp)
 		elif event.button_index == MOUSE_BUTTON_LEFT:
-			if event.pressed and in_field(event.position):
-				if pending_order == "attack":
+			if event.pressed and mq >= 0:
+				var p0 := to_field(event.position, mq)
+				if pending_order == "attack" and not in_store:
 					cancel_order()
-					command_at(p, true)
+					command_at(p0, true)
 					return
-				var ru := ready_at(p)
+				var ru := ready_at(p0, in_store)
 				if ru >= 0:
 					issue(["craft", ready_map[ru], ru])
 					ready_t = 0.0
 					return
 				dragging = true
-				drag_start = p
-				drag_now = p
+				drag_q = mq
+				drag_start = p0
+				drag_now = p0
 			elif not event.pressed and dragging:
 				dragging = false
+				var p := to_field(event.position, drag_q)
+				if drag_q >= 2:
+					if drag_start.distance_to(p) < 10:
+						var su := store_unit_at(p)
+						var now2 := Time.get_ticks_msec() / 1000.0
+						var dbl2: bool = event.double_click or (not su.is_empty() and su.uid == last_click_uid and now2 - last_click_time < 0.35)
+						last_click_time = now2
+						last_click_uid = su.uid if not su.is_empty() else -1
+						select_store_at(p, event.shift_pressed, dbl2)
+					else:
+						box_select_store(Rect2(drag_start, p - drag_start).abs(), event.shift_pressed)
+					return
 				if drag_start.distance_to(p) < 10:
 					var now := Time.get_ticks_msec() / 1000.0
 					var u := unit_at(p)
 					var dbl: bool = event.double_click or (not u.is_empty() and u.uid == last_click_uid and now - last_click_time < 0.35)
 					last_click_time = now
 					last_click_uid = u.uid if not u.is_empty() else -1
-					if u.is_empty() and touch_mode and not selection.is_empty():
+					if u.is_empty() and touch_mode and selection_in_store():
+						deploy_selected(p)
+					elif u.is_empty() and touch_mode and not selection.is_empty():
 						command_at(p)
 					else:
 						select_at(p, event.shift_pressed, dbl)
 				else:
 					box_select(Rect2(drag_start, p - drag_start).abs(), event.shift_pressed)
 	elif event is InputEventMouseMotion and dragging:
-		drag_now = to_field(event.position)
+		drag_now = to_field(event.position, drag_q)
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:

@@ -42,7 +42,8 @@ func _process(dt: float) -> bool:
 			bot_t = 0.3
 			if game.gold >= 20 and game.units.size() < game.MAX_UNITS:
 				game.issue(["summon"])
-		if game.last_turn > 0 and game.last_turn % 50 == 0:
+		# 턴 경계(그 턴의 걸음을 다 마친 뒤)에서만 잰다: 프레임 중간 값은 두 쪽이 다를 수 있다
+		if game.last_turn > 0 and game.last_turn % 50 == 0 and game.turn_steps == 0:
 			hashes[game.last_turn] = game.state_hash()
 	if t > 40.0 or net.state == "closed":
 		var f2 := FileAccess.open(out_file, FileAccess.WRITE)

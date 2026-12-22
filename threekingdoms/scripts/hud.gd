@@ -11,7 +11,7 @@ const TOP_H := 44.0
 const BOT_Y := 604.0
 const WIN := Rect2(288, 66, 704, 478)
 const TABS := ["train", "gamble", "challenge", "mission", "bench", "book"]
-const TAB_NAMES := ["훈련", "점괘", "도전", "미션", "병영", "도감"]
+const TAB_NAMES := ["훈련", "점괘", "도전", "미션", "윤회", "도감"]
 const TAB_ICONS := ["up", "dice", "skull", "scroll", "people", "book"]
 const TAB_KEYS := ["U", "G", "C", "M", "K", "B"]
 const TRAIN_ICONS := ["sword", "sword2", "crown", "star"]
@@ -26,6 +26,8 @@ var help_page := 0
 var boon_paused := false   # 혼자 할 때 카드를 고르는 동안 멈춰 둔다
 var boon_wait := 0.0
 var pings: Array = []      # [{q, t}] 미니맵에서 깜빡일 신호
+var store_pulse := 0.0     # 보관소에 장수가 들어왔을 때 탭 깜빡임
+var altar_page := 0
 var run_peek: Dictionary = {}   # 이어할 판 (타이틀에서 1초마다 확인)
 var run_peek_t := -10.0
 var hint_t := 0.0
@@ -243,13 +245,16 @@ func on_key(event: InputEventKey) -> bool:
 				KEY_G: toggle_window("gamble")
 				KEY_C: toggle_window("challenge")
 				KEY_M: toggle_window("mission")
-				KEY_B, KEY_TAB: toggle_window("book")
+				KEY_B: toggle_window("book")
+				KEY_TAB:
+					window = ""
+					game.toggle_store_view()
 				KEY_K: toggle_window("bench")
 				KEY_T:
 					if game.offers.is_empty():
 						return false
 					open_boons()
-				KEY_V: game.bench_store_selected()
+				KEY_V: game.store_or_deploy()
 				KEY_R:
 					if window == "bench":
 						spin_altar()
@@ -259,7 +264,7 @@ func on_key(event: InputEventKey) -> bool:
 					var slot := k - KEY_1
 					if slot < shown_recipes.size():
 						game.issue(["craft", shown_recipes[slot], game.selected])
-					elif slot == 0 and int(game.unit_by_uid(game.selected).get("rank", 0)) == 5:
+					elif slot == 0 and int(game.any_unit(game.selected).get("rank", 0)) == 5:
 						game.issue(["awaken", game.selected])
 				KEY_E:
 					recipe_page += 1
@@ -363,10 +368,15 @@ func check_hints() -> void:
 			return
 	if game.synergy_tiers(game.synergy_counts()).max() > 0 and hint("synergy", "진영 결속 발동! 오른쪽 아래에서 단계를 확인하세요"):
 		return
-	if game.units.size() >= 40 and hint("full", "자리가 모자라면 V로 흔함 장수를 병영에 보관하세요"):
+	if game.units.size() >= 45 and hint("full", "전장이 붐비면 V로 보관소에 보관하세요. Tab으로 보관소를 봅니다"):
 		return
 	if game.wave >= 6 and game.goal_id() < 0:
 		hint("goal", "도감(B)에서 목표 장수를 정하면 필요한 재료를 따라갑니다")
+
+func on_stored(u: Dictionary, field_full: bool) -> void:
+	store_pulse = 1.0
+	if field_full:
+		toast("전장이 가득 차 %s은(는) 보관소로 갔습니다 (Tab)" % R.title(u.id), Color("8cffc0"))
 
 func on_offer() -> void:
 	toast("강화 카드가 도착했습니다 · T로 고르기", P.GOLD)
@@ -476,9 +486,37 @@ func activate(act: String, arg, on: bool) -> void:
 				click()
 		"lock":
 			game.toggle_lock()
-		"store": game.bench_store_selected()
+		"store": game.store_or_deploy()
 		"store_rank": game.issue(["store_rank", int(arg)])
-		"deploy": game.issue(["deploy", int(arg)])
+		"deploy": game.issue(["deploy", [int(arg)]])
+		"auto_store": game.toggle_auto_store()
+		"altar_page":
+			altar_page += 1
+			if altar_page * 40 >= game.store_groups(game.local_seat).filter(func(g): return int(g.rank) <= 2).size():
+				altar_page = 0
+			click()
+		"store_page":
+			game.store_turn_page(int(arg))
+			click()
+		"altar_group":
+			if altar_busy():
+				return
+			var pick := -1
+			for g in game.store_groups(game.local_seat):
+				if int(g.id) == int(arg):
+					for uid in g.uids:
+						if not game.altar.has(uid) and not game.locked.has(uid):
+							pick = uid
+							break
+			if pick < 0:
+				game.notify("더 올릴 수 있는 장수가 없습니다 (잠근 장수는 올리지 않습니다)", true)
+				return
+			game.issue(["altar", pick])
+			click()
+		"store_view":
+			window = ""
+			game.view_seat(int(arg))
+			click()
 		"deploy_all": game.issue(["deploy_all"])
 		"altar":
 			if altar_busy():
@@ -558,6 +596,7 @@ func _process(dt: float) -> void:
 	result_t += dt
 	copied_t = maxf(0.0, copied_t - dt)
 	boon_wait = maxf(0.0, boon_wait - dt)
+	store_pulse = maxf(0.0, store_pulse - dt)
 	hint_t -= dt
 	if hint_t <= 0:
 		hint_t = 0.5
@@ -870,16 +909,17 @@ func draw_help() -> void:
 		["명령", "좌클릭 선택 · 드래그 범위 선택 · 더블클릭 같은 장수 모두 · 우클릭 이동/집중 공격 · A 공격 이동 · H 사수 · S 정지 · Del 판매"],
 	]
 	var lines2 := [
-		["창", "U 훈련 · G 점괘 · C 도전 · M 미션 · K 병영 · B 도감 · V 보관 · T 강화 카드 · L 잠금 · N 다음 진 · F 배속 · P 일시정지 · Q 음악"],
+		["창", "U 훈련 · G 점괘 · C 도전 · M 미션 · K 윤회단 · B 도감 · V 보관/출전 · Tab 보관소 · T 강화 카드 · L 잠금 · N 다음 진 · F 배속 · P 일시정지 · Q 음악"],
 		["병종", "방패병은 원거리 피해 절반, 기병은 빠르고 둔화가 안 들음, 주술사는 주변 적 회복(먼저 잡기), 거한은 매우 단단하고 기절하지 않음. 화면 위쪽에 다음 진 구성이 미리 뜹니다."],
 		["결속", "필드의 희귀 이상, 서로 다른 같은 진영 장수 3·5·7명이면 그 진영 장수가 강해집니다. 촉 공격 속도 · 위 적장·정예 피해 · 오 치명타."],
+		["보관소", "전장 아래 칸에 한도 없이 모아 둡니다(Tab). 같은 장수는 한 칸에 ×개수로. 클릭 한 명 · Shift 한 명 더 · 더블클릭 모두. V로 전장 ↔ 보관소, Z로 한 화면에 보고 우클릭으로 옮기기. '흔함 자동 보관'을 켜면 소환한 흔함이 곧장 보관소로."],
 		["편의", "조합 가능한 장수 머리 위 화살표를 누르면 바로 조합. 도감에서 '목표'를 정하면 필요한 재료가 왼쪽 위에 보입니다. L 잠금 · 귀한 장수는 두 번 눌러야 팝니다."],
 	]
 	var lines3 := [
 		["카드", "3·8·13·18·23·28진이 시작될 때 강화 카드 셋 중 하나를 고릅니다(T). 공격력, 소환 비용, 치명타, 적 한도, 진영 깃발 같은 18종. 혼자 할 때는 고르는 동안 멈춥니다."],
 		["각성", "초월 장수를 고르면 오른쪽 아래에 각성이 뜹니다. 같은 진영 전설 1명 + 보옥 15로 공격력 ×1.6 · 기력 충전 +30%. 한 번만."],
 		["모드", "이어하기: 혼자 하던 판은 진마다 저장되어 타이틀에서 이어 합니다(C). 무한 진격: 평정 뒤 E로 31진부터 끝없이. 주간 도전(W): 주마다 바뀌는 규칙."],
-		["멀티", "두 사람이 나란히 붙은 진영을 지킵니다. 내 칸을 한 바퀴 돈 적은 옆 사람 칸으로 넘어갑니다. 미니맵·F1/F2로 상대 진영 보기, Z 두 칸 보기. 미니맵 아래에서 금화·장수 보내기와 신호, 도전 창에 연합 보스."],
+		["멀티", "두 사람이 나란히 붙은 진영을 지킵니다. 내 칸을 한 바퀴 돈 적은 옆 사람 칸으로 넘어갑니다. 미니맵·F1/F2로 상대 진영 보기, Z 네 칸 보기(아래는 보관소). 미니맵 아래에서 금화·장수 보내기와 신호, 도전 창에 연합 보스."],
 	]
 	var pages := [lines1, lines2, lines3]
 	var lines: Array = pages[help_page % pages.size()]
@@ -928,41 +968,101 @@ func draw_danger() -> void:
 const SEAT_COLS := [Color("8cff9a"), Color("7ab8ff"), Color("ffb86a"), Color("e08aff")]
 
 func draw_quadrants() -> void:
-	if not game.multi:
-		return
 	if game.zoom:
-		draw_minimap()
+		if game.multi:
+			draw_minimap()
+		if not game.spectating():
+			draw_store_tabs()
 		return
-	# 나란히 보기: 위아래 남는 띠
+	# 작게 보기: 위는 전장, 아래는 보관소
 	var fy: float = game.FIELD_Y
-	draw_rect(Rect2(0, fy, W, 140), Color("17121f"))
-	draw_rect(Rect2(0, fy + 420, W, 140), Color("17121f"))
-	P.text_plain(self, Vector2(640, fy + 104), "내 칸을 한 바퀴 돈 적은 옆 칸으로 넘어갑니다 →", 20, DIM, 1)
-	P.text_plain(self, Vector2(640, fy + 436), "Z · 내 진영 크게    /    상대 칸 클릭 · 그 진영 보기", 20, DIM, 1)
-	for q in range(game.MAX_SEATS):
+	if not game.multi:
+		for x in [0.0, 960.0]:
+			draw_rect(Rect2(x, fy, 320, 560), Color("17121f"))
+		P.text_plain(self, Vector2(160, fy + 120), "전장", 24, DIM, 1)
+		P.text_plain(self, Vector2(160, fy + 400), "보관소", 24, DIM, 1)
+		P.wrap(self, Vector2(990, fy + 90), "보관소 장수를 고르고 전장에 우클릭하면 그쪽으로 출전합니다.\n\n전장 장수를 고르고 보관소에 우클릭하면 보관합니다.\n\nZ · 크게 보기\nTab · 전장 ↔ 보관소", 260, 20, DIM, 24)
+	for q in range(4):
 		var r: Rect2 = game.quad_rect(q)
-		if not game.active.has(q):
+		if r.size.x <= 0:
+			continue
+		var sq: int = game.quad_seat(q)
+		var store: bool = q >= 2
+		if not game.quad_used(q):
 			draw_rect(r, Color("120e18"))
 			P.text_plain(self, r.get_center() - Vector2(0, 12), "빈 자리", 20, Color("4a4460"), 1)
 			continue
-		var mine: bool = q == game.local_seat
+		var mine: bool = sq == game.local_seat
 		if not mine:
-			btn(r, "view", q, "%dP %s 진영 크게 보기 (F%d)" % [q + 1, game.seat_names[q], q + 1])
-		var col: Color = SEAT_COLS[q] if mine else Color("4a4068")
+			btn(r, "view", q, "%dP %s %s 크게 보기" % [sq + 1, game.seat_names[sq], "보관소" if store else "진영"])
+		var col: Color = SEAT_COLS[sq] if mine else Color("4a4068")
 		draw_rect(r.grow(-1), Color(col.r, col.g, col.b, 0.9 if mine else 0.6), false, 2.0)
-		var label := "%dP %s" % [q + 1, game.seat_names[q]]
-		var su: Array = game.seat_units(q)
-		var info := "  병력 %d" % su.size()
+		var label := "%dP %s" % [sq + 1, game.seat_names[sq]] if game.multi else ("전장" if not store else "")
+		var info := ""
+		if store:
+			label = ("%dP 보관소" % (sq + 1)) if game.multi else "보관소"
+			info = "  %d명 · %d종" % [game.seat_bench(sq).size(), game.store_groups(sq).size()]
+		else:
+			info = "  병력 %d" % game.seat_units(sq).size()
 		var lw := P.width(label, 20) + P.width(info, 20) + 16
 		draw_rect(Rect2(r.position + Vector2(2, 2), Vector2(lw, 24)), Color(0.06, 0.04, 0.1, 0.8))
-		P.text_plain(self, r.position + Vector2(8, 1), label, 20, SEAT_COLS[q])
+		P.text_plain(self, r.position + Vector2(8, 1), label, 20, SEAT_COLS[sq] if not store else Color("8cffc0"))
 		P.text_plain(self, r.position + Vector2(8 + P.width(label, 20), 1), info, 20, DIM)
-		var n := quad_enemies(q)
+		if store:
+			if mine:
+				auto_store_box(Vector2(r.position.x + lw + 8, r.position.y + 2), 24)
+			continue
+		var n := quad_enemies(sq)
 		var es := "적 %d" % n
 		draw_rect(Rect2(r.end.x - P.width(es, 20) - 14, r.position.y + 2, P.width(es, 20) + 12, 24), Color(0.06, 0.04, 0.1, 0.8))
 		P.text_plain(self, Vector2(r.end.x - 8, r.position.y + 1), es, 20, Color("ff9a8a") if n > 30 else DIM, 2)
 		if mine:
 			label_button(Rect2(r.end.x - 120, r.end.y - 36, 112, 30), "확대 Z", "dark", "zoom", null, "내 진영만 크게 보기 (Z)", true, 20)
+
+func auto_store_box(o: Vector2, h: float = 32) -> float:
+	"""체크 상자: 소환한 흔함을 보관소로. 너비를 돌려준다"""
+	var on: bool = game.auto_store
+	var text := "흔함 자동 보관"
+	var w := P.width(text, 20) + 40
+	var r := Rect2(o, Vector2(w, h))
+	var hot := button_box(r, "dark", "auto_store", null, "켜면 소환한 흔함 장수가 곧장 보관소로 갑니다\n(전장이 가득 차면 등급과 상관없이 보관소로)")
+	var bx := Rect2(r.position + Vector2(10, (h - 18) * 0.5), Vector2(18, 18))
+	draw_rect(bx, Color("120e18"))
+	draw_rect(bx, Color("8cffc0") if on or hot else Color("6a6480"), false, 2.0)
+	if on:
+		draw_rect(Rect2(bx.position + Vector2(4, 8), Vector2(4, 4)), Color("8cffc0"))
+		draw_rect(Rect2(bx.position + Vector2(8, 10), Vector2(2, 2)), Color("8cffc0"))
+		draw_rect(Rect2(bx.position + Vector2(10, 4), Vector2(4, 6)), Color("8cffc0"))
+		draw_rect(Rect2(bx.position + Vector2(8, 10), Vector2(4, 4)), Color("8cffc0"))
+	P.text_plain(self, Vector2(bx.end.x + 8, r.position.y + (h - 26) * 0.5), text, 20, P.CREAM if on else DIM)
+	return w
+
+func draw_store_tabs() -> void:
+	"""전장 아래: [전장] [보관소 n/40] [흔함 자동 보관]"""
+	var y := BOT_Y - 40
+	var x := 300.0
+	var vstore: bool = game.viewing_store()
+	var tabs := [
+		["전장", game.local_seat, not vstore, "내 전장 보기 (Tab)"],
+		["보관소 %d" % game.bench.size(), game.store_q(game.local_seat), vstore, "보관소 보기 (Tab)\n싸우지 않고 대기 · 조합 재료로는 쓰입니다\n한도 없음 · 같은 장수는 한 칸에"],
+	]
+	for t in tabs:
+		var w := P.width(t[0], 20) + 28
+		var r := Rect2(x, y, w, 32)
+		var style := "jade" if t[2] else "dark"
+		button_box(r, style, "store_view", t[1], t[3])
+		var col := Color("3a1a08") if t[2] else P.CREAM
+		if not t[2] and int(t[1]) >= 2 and store_pulse > 0 and int(store_pulse * 8) % 2 == 0:
+			draw_rect(r.grow(-2), Color(0.55, 1, 0.75, 0.35))
+		P.text_plain(self, Vector2(r.get_center().x, y + 3), t[0], 20, col if t[2] else P.CREAM, 1)
+		x += w + 4
+	key_hint(Vector2(x + 40, y + 6), "Tab")
+	x += 48
+	x += auto_store_box(Vector2(x, y)) + 6
+	# 장수 종류가 많으면 쪽 넘기기
+	if vstore and game.store_pages(game.local_seat) > 1:
+		label_button(Rect2(x, y, 40, 32), "◀", "dark", "store_page", -1, "앞 쪽 (마우스 휠)", true, 20)
+		label_button(Rect2(x + 44, y, 40, 32), "▶", "dark", "store_page", 1, "다음 쪽 (마우스 휠)", true, 20)
 
 func quad_enemies(q: int) -> int:
 	var n := 0
@@ -973,7 +1073,7 @@ func quad_enemies(q: int) -> int:
 
 func draw_minimap() -> void:
 	"""오른쪽 위 미니맵: 네 진영의 장수(자리 색)와 적(빨강). 누르면 그 진영을 크게 본다"""
-	var mm := Rect2(W - 306, TOP_H + 6, 298, 72)
+	var mm := Rect2(W - 306, TOP_H + 6, 298, 140)
 	draw_rect(mm, Color(0.06, 0.04, 0.1, 0.88))
 	draw_rect(mm, Color("4a4068"), false, 2.0)
 	var qs := Vector2(143, 64)
@@ -983,8 +1083,27 @@ func draw_minimap() -> void:
 	for q in game.active:
 		if game.next_seat(q) == game.local_seat and q != game.local_seat:
 			ring_prev = q
+	for q2 in range(2, 4):
+		# 아래 줄: 보관소
+		var sr := Rect2(mm.position + Vector2(4 + (q2 % 2) * (qs.x + 4), 4 + qs.y + 4), qs)
+		var s2: int = game.quad_seat(q2)
+		if not game.active.has(s2):
+			draw_rect(sr, Color("120e18"))
+			continue
+		btn(sr, "view", q2, "%dP %s 보관소 보기%s" % [s2 + 1, game.seat_names[s2], "" if s2 != game.local_seat else " (Tab)"])
+		draw_rect(sr, Color("3b3226"))
+		var bl: Array = game.store_groups(s2)
+		for i in range(mini(bl.size(), game.STORE_PER_PAGE)):
+			var sp: Vector2 = game.store_slot(i) * Vector2(qs.x / 1280.0, qs.y / 560.0)
+			var us2 := 3.0 if int(bl[i].rank) < 3 else 5.0
+			draw_rect(Rect2((sr.position + sp).round() - Vector2(us2, us2) * 0.5, Vector2(us2, us2)), P.rank_color(int(bl[i].rank)))
+		if q2 == game.view_q:
+			draw_rect(sr.grow(1), Color.WHITE, false, 2.0)
+		var tag2 := "보관 %d" % game.seat_bench(s2).size()
+		draw_rect(Rect2(sr.end - Vector2(P.width(tag2, 20) + 6, 22), Vector2(P.width(tag2, 20) + 6, 22)), Color(0.06, 0.04, 0.1, 0.75))
+		P.text_plain(self, Vector2(sr.end.x - 3, sr.end.y - 24), tag2, 20, Color("8cffc0"), 2)
 	for q in range(game.MAX_SEATS):
-		var qr := Rect2(mm.position + Vector2(4 + (q % 2) * (qs.x + 4), 4 + (q / 2) * (qs.y + 4)), qs)
+		var qr := Rect2(mm.position + Vector2(4 + (q % 2) * (qs.x + 4), 4), qs)
 		if not game.active.has(q):
 			draw_rect(qr, Color("120e18"))
 			continue
@@ -1032,7 +1151,7 @@ func draw_minimap() -> void:
 		P.text_plain(self, Vector2(qr.end.x - 3, qr.end.y - 24), tag, 20, SEAT_COLS[q], 2)
 	# 아래 줄: 넘어올 적 경고와 네 칸 보기
 	var y := mm.end.y + 4
-	label_button(Rect2(mm.end.x - 104, y, 104, 30), "두 칸 Z", "dark", "zoom", null, "두 진영을 한 화면에 (Z)", true, 20)
+	label_button(Rect2(mm.end.x - 104, y, 104, 30), "네 칸 Z", "dark", "zoom", null, "두 진영과 보관소를 한 화면에 (Z)", true, 20)
 	if incoming > 0:
 		var txt := "곧 넘어옴 %d" % incoming
 		var tw := P.width(txt, 20) + 12
@@ -1045,7 +1164,7 @@ func draw_minimap() -> void:
 		var pq: int = game.partner()
 		var row := [
 			["give", 50, "gold", "50", "%s에게 금화 50을 보냅니다" % game.seat_names[pq]],
-			["gift", null, "gift", "장수", "고른 장수를 %s의 병영으로 보냅니다" % game.seat_names[pq]],
+			["gift", null, "gift", "장수", "고른 장수를 %s의 보관소로 보냅니다" % game.seat_names[pq]],
 			["ping", 0, "", "도와줘", "신호: 도와줘!"],
 			["ping", 1, "", "좋아!", "신호: 좋아!"],
 		]
@@ -1060,12 +1179,13 @@ func draw_minimap() -> void:
 				tx += 16
 			P.text_plain(self, Vector2(tx, br.position.y + 3), it[3], 20, P.CREAM)
 	# 지금 보는 진영 이름 / 구경 중 안내
-	var vq: int = game.view_q
-	var label := "%dP %s" % [vq + 1, game.seat_names[vq]]
-	draw_rect(Rect2(6, TOP_H + 6, P.width(label, 20) + 12, 26), Color(0.06, 0.04, 0.1, 0.8))
-	P.text_plain(self, Vector2(12, TOP_H + 7), label, 20, SEAT_COLS[vq])
+	var vq: int = game.quad_seat(game.view_q)
+	if game.view_q < 2:
+		var label := "%dP %s" % [vq + 1, game.seat_names[vq]]
+		draw_rect(Rect2(6, TOP_H + 6, P.width(label, 20) + 12, 26), Color(0.06, 0.04, 0.1, 0.8))
+		P.text_plain(self, Vector2(12, TOP_H + 7), label, 20, SEAT_COLS[vq])
 	if game.spectating():
-		var msg := "%s의 진영을 보는 중 · 내 진영은 F%d · Esc · 미니맵" % [game.seat_names[vq], game.local_seat + 1]
+		var msg := "%s의 %s을 보는 중 · 내 진영은 F%d · Esc · 미니맵" % [game.seat_names[vq], "보관소" if game.view_q >= 2 else "진영", game.local_seat + 1]
 		var mw := P.width(msg, 20) + 24
 		var br := Rect2(640 - mw * 0.5, BOT_Y - 44, mw, 34)
 		btn(br, "view", game.local_seat, "내 진영으로")
@@ -1088,7 +1208,7 @@ func draw_field_overlays() -> void:
 		P.bar(self, Rect2(r.position.x + 52, r.position.y + 28, r.size.x - 64, 16), boss.hp / boss.max, Color("ff5a4a"))
 		P.text_plain(self, Vector2(r.get_center().x + 26, r.position.y + 26), "%s / %s" % [fmt_num(maxf(boss.hp, 0)), fmt_num(boss.max)], 20, Color.WHITE, 1)
 	# 준비 시간
-	if game.wave == 0:
+	if game.wave == 0 and not game.viewing_store():
 		var s := "적 출현까지 %d초" % int(ceil(game.wave_time))
 		P.text(self, Vector2(640, 120), s, 36, P.GOLD, 1)
 		P.text(self, Vector2(640, 166), "Space · 소환   /   드래그로 부대 선택   /   우클릭 이동", 20, P.CREAM, 1)
@@ -1102,7 +1222,7 @@ func draw_field_overlays() -> void:
 # 목표 장수: 필요한 재료와 진행도 (왼쪽 위, 마우스를 올리면 자세히)
 func draw_goal() -> void:
 	var g: int = game.goal_id()
-	if g < 0 or not R.DATA.has(g) or game.spectating() or (game.multi and not game.zoom):
+	if g < 0 or not R.DATA.has(g) or game.spectating() or not game.zoom or game.viewing_store():
 		return
 	var rank: int = R.data(g).rank
 	var rows: Array = game.goal_rows
@@ -1379,11 +1499,10 @@ func draw_bottom() -> void:
 
 func draw_info(r: Rect2) -> void:
 	P.panel(self, r, "dark", 1.0, false)
-	var sel: Dictionary = game.unit_by_uid(game.selected)
+	var sel: Dictionary = game.any_unit(game.selected)
 	if sel.is_empty():
-		P.text(self, r.position + Vector2(14, 10), "부대 %d / %d" % [game.units.size(), game.MAX_UNITS], 24, P.CREAM)
-		if not game.bench.is_empty():
-			P.text_plain(self, Vector2(r.end.x - 12, r.position.y + 14), "병영 %d" % game.bench.size(), 20, GREEN, 2)
+		P.text(self, r.position + Vector2(14, 10), "전장 %d / %d" % [game.units.size(), game.MAX_UNITS], 24, P.CREAM)
+		P.text_plain(self, Vector2(r.end.x - 12, r.position.y + 14), "보관 %d" % game.bench.size(), 20, GREEN if not game.bench.is_empty() else Color("6a6480"), 2)
 		var counts := [0, 0, 0, 0, 0, 0]
 		for u in game.units:
 			counts[u.rank] += 1
@@ -1435,12 +1554,15 @@ func draw_info(r: Rect2) -> void:
 			P.text_plain(self, Vector2(r.end.x - 8, r.position.y + 150), "+%d" % (list.size() - n), 20, P.CREAM, 2)
 	else:
 		var order_names := {"guard": "경계", "hold": "사수", "move": "이동", "amove": "공격 이동", "attack": "집중 공격"}
-		P.text_plain(self, r.position + Vector2(12, 148), "명령 · " + String(order_names.get(sel.order, "경계")), 20, DIM)
+		var where := "보관소 · V 출전" if game.bench_index(sel.uid) >= 0 else "명령 · " + String(order_names.get(sel.order, "경계"))
+		P.text_plain(self, r.position + Vector2(12, 148), where, 20, Color("8cffc0") if game.bench_index(sel.uid) >= 0 else DIM)
 		P.text_plain(self, r.position + Vector2(r.size.x - 12, 148), "판매 %d금" % game.sell_value(sel), 20, Color("ffe066"), 2)
 
 func draw_summon(r: Rect2) -> void:
-	var can: bool = game.gold >= game.summon_cost() and game.units.size() < game.MAX_UNITS
+	var can: bool = game.gold >= game.summon_cost()
 	var tip := "장수 소환 (Space)\n%d금으로 무작위 장수를 부릅니다" % game.summon_cost()
+	if game.auto_store:
+		tip += "\n흔함은 보관소로 (흔함 자동 보관)"
 	var hot := button_box(r, "gold" if can else "gray", "summon", null, tip, true)
 	var ink := Color("3a1a08") if can else Color("8a8498")
 	var pulse := 0.0
@@ -1461,20 +1583,23 @@ func draw_summon(r: Rect2) -> void:
 
 func draw_commands(o: Vector2) -> void:
 	var has_sel: bool = not game.selection.is_empty()
-	var sel: Dictionary = game.unit_by_uid(game.selected)
+	var sel: Dictionary = game.any_unit(game.selected)
+	var in_store: bool = game.selection_in_store()
+	var field_sel: bool = has_sel and not in_store
 	var items := [
 		["sell", "gold", "판매", "Del", has_sel, "판매 (Del)\n" + ("%s · %d금" % [R.title(sel.id), game.sell_value(sel)] if not sel.is_empty() else "장수를 먼저 고르세요")],
-		["stop", "stop", "정지", "S", has_sel, "정지 (S)\n제자리에서 다시 경계"],
-		["hold", "shield", "사수", "H", has_sel, "위치 사수 (H)\n움직이지 않고 사거리 안의 적만 공격"],
-		["attack", "target", "공격", "A", has_sel, "공격 이동 (A)\n클릭한 곳으로 가며 만나는 적을 공격"],
+		["stop", "stop", "정지", "S", field_sel, "정지 (S)\n제자리에서 다시 경계"],
+		["hold", "shield", "사수", "H", field_sel, "위치 사수 (H)\n움직이지 않고 사거리 안의 적만 공격"],
+		["attack", "target", "공격", "A", field_sel, "공격 이동 (A)\n클릭한 곳으로 가며 만나는 적을 공격"],
 		["next", "flag", "진격", "N", game.wave > 0 and game.wave < game.WAVES and game.spawn_left == 0 and not game.boss_alive(), "다음 진 조기 호출 (N)\n남은 시간만큼 금화를 더 받습니다"],
 		["window", "up", "훈련", "U", true, "훈련 (U)\n등급별 공격력·소환 운 강화", "train"],
 		["window", "dice", "점괘", "G", true, "점괘 (G)\n보옥으로 높은 등급 장수 뽑기", "gamble"],
 		["window", "skull", "도전", "C", true, "도전 (C)\n보상 보스를 불러냅니다", "challenge"],
 		["window", "scroll", "미션", "M", true, "미션 (M)\n달성하면 금화·보옥", "mission"],
 		["window", "book", "도감", "B", true, "도감 (B)\n모든 장수와 조합법", "book"],
-		["store", "gate", "보관", "V", has_sel and game.bench.size() < game.BENCH_MAX, "병영에 보관 (V)\n고른 장수를 필드에서 빼 둡니다\n병영 장수도 조합 재료로 쓰입니다"],
-		["window", "people", "병영", "K", true, "병영 (K)\n보관한 장수 · 윤회단(셋을 돌려 하나로)", "bench"],
+		["store", "up" if in_store else "gate", "출전" if in_store else "보관", "V", (in_store and game.units.size() < game.MAX_UNITS) or field_sel,
+			"전장으로 출전 (V)\n고른 장수를 보관소에서 전장으로\n전장에 우클릭하면 그쪽으로" if in_store else "보관소에 보관 (V)\n고른 장수를 전장 아래 보관소로\n보관소 장수도 조합 재료로 쓰입니다"],
+		["window", "people", "윤회", "K", true, "윤회단 (K)\n보관소의 같은 등급 셋을 돌려 하나로", "bench"],
 	]
 	# 한 줄에 여섯: 앞 다섯은 원래 자리, 여섯째 열이 보관/병영
 	var order := [0, 1, 2, 3, 4, 10, 5, 6, 7, 8, 9, 11]
@@ -1511,7 +1636,7 @@ func draw_commands(o: Vector2) -> void:
 			draw_rect(Rect2(r.end.x - 12, r.position.y + 6, 6, 6), Color("8cffc0"))
 
 func recipe_list() -> Array:
-	var sel: Dictionary = game.unit_by_uid(game.selected)
+	var sel: Dictionary = game.any_unit(game.selected)
 	var out: Array = []
 	if not sel.is_empty():
 		out = game.recipes_from_base(sel.id)
@@ -1528,7 +1653,7 @@ func recipe_list() -> Array:
 
 func draw_recipes(r: Rect2) -> void:
 	P.panel(self, r, "dark", 1.0, false)
-	var sel: Dictionary = game.unit_by_uid(game.selected)
+	var sel: Dictionary = game.any_unit(game.selected)
 	var list := recipe_list()
 	var pages := maxi(1, int(ceil(list.size() / 6.0)))
 	recipe_page = recipe_page % pages
@@ -1670,43 +1795,46 @@ func altar_result(res: Dictionary) -> void:
 	altar_fx.shown = false
 
 func draw_bench(c: Rect2) -> void:
-	# 왼쪽: 병영 칸
+	# 왼쪽: 보관소 (같은 장수는 한 칸, 희귀 이하만 윤회단에)
 	var left := Rect2(c.position, Vector2(424, c.size.y))
-	P.text(self, left.position + Vector2(2, -2), "병영 %d / %d" % [game.bench.size(), game.BENCH_MAX], 24, P.CREAM)
-	P.text_plain(self, Vector2(left.end.x - 2, left.position.y + 2), "칸 클릭: 윤회단", 20, DIM, 2)
-	var hide_uid: int = int(altar_fx.uid) if altar_busy() else -1
-	for i in range(game.BENCH_MAX):
-		var cr := Rect2(left.position.x + (i % 6) * 71, left.position.y + 32 + (i / 6) * 96, 67, 92)
-		if i >= game.bench.size():
+	P.text(self, left.position + Vector2(2, -2), "보관소 %d명" % game.bench.size(), 24, P.CREAM)
+	var groups: Array = game.store_groups(game.local_seat).filter(func(g): return int(g.rank) <= 2)
+	if groups.size() <= 40:
+		P.text_plain(self, Vector2(left.end.x - 2, left.position.y + 2), "칸 클릭: 한 명 올리기", 20, DIM, 2)
+	altar_page = clampi(altar_page, 0, maxi(0, int(ceil(groups.size() / 40.0)) - 1))
+	for i in range(40):
+		var gi := altar_page * 40 + i
+		var cr := Rect2(left.position.x + (i % 8) * 53, left.position.y + 32 + (i / 8) * 58, 50, 55)
+		if gi >= groups.size():
 			draw_rect(cr, Color("1a1424"))
 			draw_rect(cr, Color("2e2640"), false, 2.0)
 			continue
-		var u: Dictionary = game.bench[i]
-		if int(u.uid) == hide_uid:
-			draw_rect(cr, Color("1a1424"))
-			P.text(self, cr.get_center() - Vector2(0, 14), "?", 24, P.GOLD, 1)
-			continue
-		var on_altar: bool = game.altar.has(u.uid)
-		var d := R.data(u.id)
-		var can_altar: bool = on_altar or (int(u.rank) <= 2 and game.altar.size() < 3 and (game.altar.is_empty() or int(u.rank) == game.altar_rank()))
-		var hot := btn(Rect2(cr.position, Vector2(cr.size.x, 66)), "altar", u.uid, "%s %s\n%s\n클릭: 윤회단에 %s" % [R.RANKS[u.rank], d.name, d.skill, "내리기" if on_altar else "올리기"], true)
-		P.panel(self, cr, "jade" if on_altar else "night", 1.0, false)
-		unit_frame_box(Rect2(cr.position + Vector2(13, 3), Vector2(40, 40)), u.id, u.rank, Color.WHITE if (can_altar or on_altar) else Color(0.55, 0.5, 0.6))
-		if game.locked.has(u.uid):
-			P.icon(self, "lock", cr.position + Vector2(2, 2), 1)
-		P.text(self, Vector2(cr.get_center().x, cr.position.y + 40), d.name, 20, P.rank_color(u.rank), 1)
+		var g: Dictionary = groups[gi]
+		var on := 0
+		for uid in g.uids:
+			if game.altar.has(uid):
+				on += 1
+		var rk: int = g.rank
+		var d := R.data(int(g.id))
+		var can_altar: bool = on < g.uids.size() and game.altar.size() < 3 and (game.altar.is_empty() or rk == game.altar_rank())
+		var hot := btn(cr, "altar_group", g.id, "%s %s ×%d\n%s\n클릭: 윤회단에 한 명 올리기" % [R.RANKS[rk], d.name, g.uids.size(), d.skill], true)
+		P.panel(self, cr, "jade" if on > 0 else "night", 1.0, false)
+		unit_frame_box(Rect2(cr.position + Vector2(5, 4), Vector2(40, 40)), int(g.id), rk, Color.WHITE if (can_altar or on > 0) else Color(0.55, 0.5, 0.6))
+		draw_rect(Rect2(cr.position.x + 5, cr.end.y - 8, 40, 4), P.rank_color(rk))
+		var cnt := "%d" % g.uids.size() if on == 0 else "%d/%d" % [on, g.uids.size()]
+		var cw := P.width(cnt, 20) + 6
+		draw_rect(Rect2(cr.end.x - cw - 1, cr.position.y + 1, cw, 20), Color(0.06, 0.04, 0.1, 0.85))
+		P.text_plain(self, Vector2(cr.end.x - 4, cr.position.y - 1), cnt, 20, P.GOLD if on > 0 else P.CREAM, 2)
 		if hot:
-			draw_rect(cr.grow(-2), Color(1, 1, 1, 0.08))
-		if on_altar:
+			draw_rect(cr.grow(-2), Color(1, 1, 1, 0.1))
+		if on > 0:
 			draw_rect(cr, P.GOLD, false, 2.0)
-		var dr := Rect2(cr.position.x + 3, cr.end.y - 22, cr.size.x - 6, 19)
-		var dhot := btn(dr, "deploy", u.uid, "%s 출전\n진영 한가운데서 나와 빈자리로" % d.name, game.units.size() < game.MAX_UNITS)
-		draw_rect(dr, Color("8e3a36") if dhot else Color("4a1c22"))
-		P.text_plain(self, Vector2(dr.get_center().x, dr.position.y - 2), "출전", 20, P.CREAM, 1)
+	if groups.size() > 40:
+		label_button(Rect2(left.end.x - 120, left.position.y - 2, 120, 30), "%d/%d쪽 ▶" % [altar_page + 1, int(ceil(groups.size() / 40.0))], "dark", "altar_page", null, "다음 쪽", true, 20)
 	var by := left.position.y + 326
-	label_button(Rect2(left.position.x, by, 136, 44), "흔함 보관", "dark", "store_rank", 0, "필드의 흔함 장수를 모두 병영으로", true, 20)
-	label_button(Rect2(left.position.x + 142, by, 136, 44), "고른 장수 V", "dark", "store", null, "고른 장수를 병영으로 (V)", not game.selection.is_empty(), 20)
-	label_button(Rect2(left.position.x + 284, by, 136, 44), "모두 출전", "dark", "deploy_all", null, "병영 장수를 모두 필드로", not game.bench.is_empty(), 20)
+	label_button(Rect2(left.position.x, by, 136, 44), "흔함 보관", "dark", "store_rank", 0, "전장의 흔함 장수를 모두 보관소로", true, 20)
+	label_button(Rect2(left.position.x + 142, by, 136, 44), "보관소 Tab", "dark", "store_view", game.store_q(game.local_seat), "보관소 칸 보기 (Tab)", true, 20)
+	label_button(Rect2(left.position.x + 284, by, 136, 44), "모두 출전", "dark", "deploy_all", null, "보관소 장수를 모두 전장으로", not game.bench.is_empty(), 20)
 	# 오른쪽: 윤회단
 	var ar := Rect2(c.position.x + 434, c.position.y, c.size.x - 434, c.size.y)
 	P.panel(self, ar, "wood", 1.0)
@@ -1763,8 +1891,8 @@ func draw_bench(c: Rect2) -> void:
 	P.text_plain(self, Vector2(ar.get_center().x, ar.position.y + 222), line1, 20, P.CREAM, 1)
 	P.text_plain(self, Vector2(ar.get_center().x, ar.position.y + 246), line2, 20, P.GOLD if rnk >= 0 else DIM, 1)
 	var full: bool = game.altar.size() >= 3 and not altar_busy()
-	label_button(Rect2(ar.position.x + 12, ar.end.y - 108, ar.size.x - 24, 44), "자동 채우기", "dark", "altar_auto", null, "병영에서 같은 등급 셋을 골라 올립니다", game.altar.size() < 3 and not altar_busy(), 20)
-	label_button(Rect2(ar.position.x + 12, ar.end.y - 58, ar.size.x - 24, 46), "돌리기  R", "gold", "spin", null, "셋을 바쳐 무작위 장수 하나 (R)\n결과는 병영으로 들어옵니다", full, 24)
+	label_button(Rect2(ar.position.x + 12, ar.end.y - 108, ar.size.x - 24, 44), "자동 채우기", "dark", "altar_auto", null, "보관소에서 같은 등급 셋을 골라 올립니다", game.altar.size() < 3 and not altar_busy(), 20)
+	label_button(Rect2(ar.position.x + 12, ar.end.y - 58, ar.size.x - 24, 46), "돌리기  R", "gold", "spin", null, "셋을 바쳐 무작위 장수 하나 (R)\n결과는 보관소로 들어옵니다", full, 24)
 
 func draw_train(c: Rect2) -> void:
 	for i in range(4):

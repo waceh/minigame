@@ -70,7 +70,7 @@ const BOONS := {
 	"spear": {"name": "날 선 창끝", "desc": "근접 장수 공격력 +25%", "max": 3, "icon": "sword"},
 	"bow": {"name": "강궁", "desc": "원거리 장수 공격력 +20%", "max": 3, "icon": "target"},
 	"ration": {"name": "군량 보급", "desc": "소환 비용 -3금", "max": 2, "icon": "gold"},
-	"draft": {"name": "징병령", "desc": "흔함 장수 4명이 병영에 들어옵니다", "max": 9, "icon": "people"},
+	"draft": {"name": "징병령", "desc": "흔함 장수 4명이 보관소에 들어옵니다", "max": 9, "icon": "people"},
 	"seal": {"name": "옥새 조각", "desc": "보옥 +6", "max": 9, "icon": "jade"},
 	"merchant": {"name": "상단 호위", "desc": "적 처치 금화 +1", "max": 2, "icon": "gold"},
 	"tactics": {"name": "병법서", "desc": "기력 충전 +35% (고유 기술을 더 자주)", "max": 2, "icon": "book"},
@@ -79,7 +79,7 @@ const BOONS := {
 	"firearrow": {"name": "화공 준비", "desc": "모든 공격이 12% 확률로 불을 붙입니다", "max": 2, "icon": "bolt"},
 	"crit": {"name": "일격필살", "desc": "치명타 확률 +8%p · 치명 피해 +50%", "max": 2, "icon": "sword2"},
 	"wall": {"name": "성벽 보수", "desc": "적 한도 +8", "max": 3, "icon": "gate"},
-	"heir": {"name": "명문가의 후예", "desc": "희귀 장수 1명이 병영에 들어옵니다", "max": 9, "icon": "crown"},
+	"heir": {"name": "명문가의 후예", "desc": "희귀 장수 1명이 보관소에 들어옵니다", "max": 9, "icon": "crown"},
 	"chain": {"name": "연환계", "desc": "둔화·기절 지속 시간 +50%", "max": 1, "icon": "clock"},
 	"loot": {"name": "전리품", "desc": "진마다 금화 +25", "max": 3, "icon": "gift"},
 	"banner0": {"name": "촉의 깃발", "desc": "촉 결속을 셀 때 2명 더", "max": 1, "icon": "flag"},
@@ -132,8 +132,8 @@ const MISSIONS := [
 ]
 
 const TIPS := [
-	"남는 흔함 장수는 V로 병영에 보관하세요. 병영 장수도 조합 재료로 쓰입니다.",
-	"병영의 윤회단에 같은 등급 셋을 올려 돌리면 하나가 됩니다. 가끔 한 단계 위가 나옵니다.",
+	"전장 아래 보관소(Tab)에 장수를 모아 둘 수 있습니다. 보관소 장수도 조합 재료로 쓰입니다.",
+	"윤회단(K)에 보관소의 같은 등급 셋을 올려 돌리면 하나가 됩니다. 가끔 한 단계 위가 나옵니다.",
 	"같은 흔함 장수 3명은 안흔함으로, 다른 흔함 2~3명은 새 장수로 조합됩니다.",
 	"장수를 고르면 오른쪽 아래에 그 장수로 만들 수 있는 조합이 뜹니다.",
 	"보스는 제한 시간 안에 잡아야 합니다. 시간이 끝나면 성이 무너집니다.",

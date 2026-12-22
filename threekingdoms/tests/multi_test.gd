@@ -50,6 +50,13 @@ func bot_cmds(g, t: int) -> Array:
 			out.append([s, ["gift", us[-1].uid]])
 		if t % 97 == s:
 			out.append([s, ["ping", t % 4]])
+		if t % 120 == 5 + s:
+			out.append([s, ["auto_store", (t / 120) % 2 == 0]])
+		var bl: Array = g.seat_bench(s)
+		if t % 55 == 20 + s and bl.size() >= 2:
+			out.append([s, ["deploy", [bl[0].uid, bl[1].uid], 300.0 + s * 40, 380.0]])
+		if t % 61 == 9 + s and us.size() > 4:
+			out.append([s, ["store", [us[2].uid, us[3].uid]]])
 		if t % 150 == 60 + s:
 			out.append([s, ["store_rank", 0]])
 			out.append([s, ["altar_auto"]])
@@ -129,7 +136,7 @@ func run() -> void:
 	ok(not g.exec(0, ["give", 70]), "정해진 액수만 보낸다")
 	var mine: Dictionary = g.add_unit(30, p, p)
 	var nb: int = g.seat_val(1, "bench").size()
-	ok(g.exec(0, ["gift", mine.uid]) and g.seat_val(1, "bench").size() == nb + 1 and g.unit_by_uid(mine.uid).is_empty(), "장수를 상대 병영으로")
+	ok(g.exec(0, ["gift", mine.uid]) and g.seat_val(1, "bench").size() == nb + 1 and g.unit_by_uid(mine.uid).is_empty(), "장수를 상대 보관소로")
 	ok(not g.exec(0, ["gift", theirs.uid]), "남의 장수는 못 보낸다")
 	ok(g.exec(0, ["ping", 0]) and not g.exec(0, ["ping", 9]), "신호")
 	# 연합 보스: 하나만, 칸을 넘나들고, 보상은 모두에게

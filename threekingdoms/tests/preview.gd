@@ -56,6 +56,28 @@ func setup_conv() -> void:
 	game.locked[game.units[5].uid] = true
 	game.set_process(false)
 
+func setup_store() -> void:
+	game.new_game(1)
+	game.hud.cards.clear()
+	game.hud.toasts.clear()
+	game.hud.banners.clear()
+	game.save.hints = {"arrow": true, "synergy": true, "full": true, "goal": true}
+	var ids := [24, 24, 24, 24, 24, 24, 24, 24, 25, 25, 25, 25, 26, 30, 30, 31, 32, 32, 32, 36, 36, 37, 38, 38, 38, 38, 38, 0, 1, 4, 16, 2, 203, 9, 27, 28, 29, 5, 6, 7]
+	for id in ids:
+		var p: Vector2 = game.free_spot()
+		var u: Dictionary = game.add_unit(id, p, p, 20)
+		game.bench_store([u.uid])
+	for id in [17, 19, 300, 11]:
+		var p2: Vector2 = game.free_spot()
+		game.add_unit(id, p2, p2, 20)
+	game.auto_store = true
+	game.altar = [game.bench[3].uid]
+	game.refresh_ready()
+	game.toggle_store_view()
+	var b: Dictionary = game.store_order(game.bench)[10]
+	game.select_store_at(game.store_slots(0)[b.uid] + Vector2(0, -30), false, true)
+	game.set_process(false)
+
 func _process(_dt: float) -> bool:
 	ticks += 1
 	match ticks:
@@ -98,5 +120,13 @@ func _process(_dt: float) -> bool:
 		230: snap("16_boons")
 		232: game.hud.close_boons(); game.hud.mouse = Vector2(-100, -100)
 		240: snap("17_offer_button")
-		241: quit()
+		241: setup_store()
+		246: snap("18_store")
+		247: game.toggle_zoom()
+		252: snap("19_store_grid")
+		253: game.toggle_zoom(); game.toggle_store_view(); game.hud.store_pulse = 0.0
+		258: snap("20_store_tabs")
+		259: game.hud.window = "bench"
+		264: snap("21_altar")
+		265: quit()
 	return false

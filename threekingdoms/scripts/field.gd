@@ -19,6 +19,7 @@ var marker := {}
 var target_uid := -1
 var target_t := 0.0
 var rnd := RandomNumberGenerator.new()
+var disp := {}      # 보관소: 장수 id → 화면에 그리는 자리 (자리로 미끄러져 간다)
 
 const AMBIENT_COL := [Color("ffd0e0"), Color("e8d8a0"), Color("c8d0c0"), Color("ffffff"), Color("d8ff7a"), Color("ff8a4a")]
 
@@ -211,6 +212,18 @@ func _process(dt: float) -> void:
 		if marker.t > 0.6:
 			marker = {}
 	target_t += dt
+	if q >= 2 and game:
+		var tiles: Array = game.store_tiles(game.quad_seat(q))
+		var seen := {}
+		for t in tiles:
+			seen[t.id] = true
+			var to: Vector2 = t.pos
+			if not disp.has(t.id):
+				disp[t.id] = to + Vector2(0, -60)
+			disp[t.id] = Vector2(disp[t.id]).lerp(to, minf(1.0, dt * 12.0))
+		for id in disp.keys():
+			if not seen.has(id):
+				disp.erase(id)
 	if shake_amt > 0.2:
 		position = Vector2(round(rnd.randf_range(-shake_amt, shake_amt) / 2) * 2, round(rnd.randf_range(-shake_amt, shake_amt) / 2) * 2) * scale.x
 	else:
@@ -219,7 +232,133 @@ func _process(dt: float) -> void:
 		queue_redraw()
 
 # ───────────── 그리기 ─────────────
+func mine_q() -> bool:
+	return game != null and game.quad_seat(q) == game.local_seat
+
+func ui_text(p: Vector2, s: String, size: int, col: Color, align: int = 0, plain: bool = false) -> void:
+	"""작게 보일 때도 글자는 화면 크기 그대로"""
+	if scale.x < 0.99:
+		draw_set_transform(p, 0, Vector2.ONE / scale.x)
+		if plain:
+			P.text_plain(self, Vector2.ZERO, s, size, col, align)
+		else:
+			P.text(self, Vector2.ZERO, s, size, col, align)
+		draw_set_transform(Vector2.ZERO, 0, Vector2.ONE)
+	elif plain:
+		P.text_plain(self, p, s, size, col, align)
+	else:
+		P.text(self, p, s, size, col, align)
+
+# ───────────── 보관소 (전장 아래 칸) ─────────────
+const PLANK := Color("3b3226")
+const PLANK_D := Color("2e271d")
+
+func draw_store() -> void:
+	var s: int = game.quad_seat(q)
+	var mine := mine_q()
+	var bench: Array = game.seat_bench(s)
+	var tiles: Array = game.store_tiles(s)
+	var pages: int = game.store_pages(s)
+	var altar: Array = game.seat_val(s, "altar") if s < game.seats.size() else []
+	# 나무 마루
+	draw_rect(Rect2(0, 0, 1280, 560), PLANK)
+	for row in range(20):
+		var y := row * 28
+		draw_rect(Rect2(0, y, 1280, 2), PLANK_D)
+		var off := (row % 2) * 80
+		for x in range(-80 + off, 1280, 160):
+			draw_rect(Rect2(x, y, 2, 28), PLANK_D)
+	# 위쪽 들보와 양옆 기둥
+	draw_rect(Rect2(0, 0, 1280, 52), Color("231a13"))
+	draw_rect(Rect2(0, 50, 1280, 4), Color("6a4e32"))
+	for x in [0, 1268]:
+		draw_rect(Rect2(x, 52, 12, 508), Color("2a1f17"))
+	# 빈 칸 깔개
+	for i in range(game.STORE_PER_PAGE):
+		var mat: Rect2 = game.store_mat(game.store_slot(i))
+		draw_rect(mat, Color(0, 0, 0, 0.18))
+		draw_rect(mat, Color("4e4130"), false, 2.0)
+	# 칸마다 장수 하나와 개수
+	for t in tiles:
+		var mat2: Rect2 = game.store_mat(t.pos)
+		var uids: Array = t.uids
+		var n_sel := 0
+		var n_altar := 0
+		for uid in uids:
+			if mine and game.selection.has(uid):
+				n_sel += 1
+			if altar.has(uid):
+				n_altar += 1
+		var col := P.rank_color(int(t.rank))
+		draw_rect(mat2, Color(col.r, col.g, col.b, 0.08))
+		draw_rect(mat2, Color("8cff9a") if n_sel > 0 else col.darkened(0.3), false, 3.0 if n_sel > 0 else 2.0)
+		var d: Dictionary = Dictionary(t.unit).duplicate()
+		d.pos = disp.get(t.id, t.pos)
+		d.born = 1.0
+		d.haste = 0.0
+		d.atk = 0.0
+		d.moving = false
+		d.anchor = d.pos
+		d.order = "guard"
+		d.focus = -1
+		d.face = 1.0
+		# 여럿이면 뒤에 겹친 그림자로 쌓인 느낌
+		if uids.size() >= 2:
+			P.unit(self, int(t.id), snap(d.pos + Vector2(12, -6)), "idle0", 2, false, Color(0.45, 0.42, 0.5, 0.9))
+		if n_altar > 0:
+			var pulse := 0.5 + 0.5 * sin(clock * 4)
+			draw_ellipse_outline(d.pos, 34, 13, Color(0.55, 1, 0.75, 0.5 + 0.4 * pulse), 3.0)
+		if n_sel > 0:
+			d.uid = -999
+			draw_unit_base(d)
+			var p := snap(d.pos)
+			draw_ellipse_outline(p, 18, 6, Color("8cff9a"), 2.0)
+		else:
+			draw_unit_base(d)
+		# 화살표·잠금은 묶음 안 누구라도
+		var arrow_uid := -1
+		var lock := false
+		for uid in uids:
+			if game.ready_map.has(uid) and arrow_uid < 0:
+				arrow_uid = uid
+			if game.locked.has(uid):
+				lock = true
+		d.uid = arrow_uid if arrow_uid >= 0 else -999
+		draw_unit(d)
+		if mine and lock:
+			P.icon(self, "lock", snap(d.pos) + Vector2(-22, -62), 1)
+		# 개수
+		var cnt := "×%d" % uids.size()
+		if n_sel > 0 and uids.size() > 1:
+			cnt = "%d/%d" % [n_sel, uids.size()]
+		if uids.size() > 1:
+			ui_text(mat2.position + Vector2(6, 2), cnt, 24, Color.WHITE)
+		if n_altar > 0:
+			ui_text(Vector2(mat2.end.x - 6, mat2.end.y - 26), "윤회 %d" % n_altar, 20, Color("8cffc0"), 2, true)
+	# 드래그 상자
+	if mine and game.dragging and game.drag_q == q and game.drag_start.distance_to(game.drag_now) > 10:
+		var rect := Rect2(game.drag_start, game.drag_now - game.drag_start).abs()
+		draw_rect(rect, Color(0.5, 1, 0.6, 0.12))
+		draw_rect(rect, Color("8cff9a"), false, 2.0)
+	# 머리글
+	var title := "%s보관소  %d명 · %d종" % ["" if not game.multi else "%dP " % (s + 1), bench.size(), game.store_groups(s).size()]
+	if scale.x > 0.99:
+		ui_text(Vector2(24, 10), title, 24, Color("8cffc0"))
+		if mine:
+			var help := "클릭 · 한 명    Shift · 한 명 더    더블클릭 · 모두    V · 출전    우클릭 · 옮기기"
+			ui_text(Vector2(24 + P.width(title, 24) + 30, 14), help, 20, Color("c8b898"), 0, true)
+	if pages > 1:
+		var pg := "%d / %d쪽 · 휠" % [(game.store_page if s == game.local_seat else 0) + 1, pages]
+		ui_text(Vector2(1256, 524), pg, 20, Color("ffe066"), 2)
+	if bench.is_empty():
+		ui_text(Vector2(640, 250), "비어 있음", 24, Color("8a7a60"), 1)
+		ui_text(Vector2(640, 290), "전장의 장수를 고르고 V를 누르거나, 이 칸에 우클릭하면 이리로 옵니다", 20, Color("8a7a60"), 1, true)
+
 func _draw() -> void:
+	if q >= 2:
+		if game != null:
+			draw_store()
+		return
 	draw_texture_rect(BG[chapter], Rect2(0, 0, 1280, 560), false)
 	if fade > 0 and prev_chapter >= 0:
 		draw_texture_rect(BG[prev_chapter], Rect2(0, 0, 1280, 560), false, Color(1, 1, 1, fade))
@@ -282,7 +421,7 @@ func _draw() -> void:
 		else:
 			draw_rect(Rect2(ap, Vector2(2, 2)), Color(c2.r, c2.g, c2.b, 0.7))
 	# 선택 상자
-	if mine and game.dragging and game.drag_start.distance_to(game.drag_now) > 10:
+	if mine and game.dragging and game.drag_q == q and game.drag_start.distance_to(game.drag_now) > 10:
 		var rect := Rect2(game.drag_start, game.drag_now - game.drag_start).abs()
 		draw_rect(rect, Color(0.5, 1, 0.6, 0.12))
 		draw_rect(rect, Color("8cff9a"), false, 2.0)
@@ -363,7 +502,7 @@ func draw_unit_base(u: Dictionary) -> void:
 	draw_shadow(p, 22)
 	var rank: int = u.rank
 	var col := P.rank_color(rank)
-	var selected: bool = q == game.local_seat and game.selection.has(u.uid)
+	var selected: bool = mine_q() and game.selection.has(u.uid)
 	if rank >= 1 or selected:
 		var w := 30.0
 		var c := col if not selected else Color("8cff9a")
@@ -412,7 +551,7 @@ func draw_unit(u: Dictionary) -> void:
 		P.icon(self, "shield", p + Vector2(10, -62), 1)
 	if u.focus >= 0 and u.order == "attack":
 		P.icon(self, "target", p + Vector2(10, -62), 1)
-	if q == game.local_seat:
+	if mine_q():
 		if game.locked.has(u.uid):
 			P.icon(self, "lock", p + Vector2(-22, -62), 1)
 		if game.ready_map.has(u.uid) and game.state == "play":
@@ -423,7 +562,7 @@ func draw_ready_arrow(u: Dictionary, p: Vector2) -> void:
 	var res: int = R.RECIPES[game.ready_map[u.uid]].result
 	var rank: int = R.data(res).rank
 	var col := P.rank_color(rank)
-	var c := snap(p + Vector2(0, -84 + round(sin(clock * 5 + u.phase) * 3)))
+	var c := snap(p + Vector2(0, (-76 if q >= 2 else -84) + round(sin(clock * 5 + u.phase) * 3)))
 	var ink := Color(0.11, 0.08, 0.15)
 	# 테두리 → 몸통 → 밝은 면
 	draw_rect(Rect2(c.x - 6, c.y - 14, 12, 12), ink)
@@ -437,7 +576,7 @@ func draw_ready_arrow(u: Dictionary, p: Vector2) -> void:
 	draw_rect(Rect2(c.x - 4, c.y - 12, 2, 10), col.lightened(0.5))
 	draw_rect(Rect2(c.x - 8, c.y - 2, 6, 2), col.lightened(0.5))
 	# 마우스를 올리면 무엇이 되는지
-	if Rect2(u.pos + Vector2(-18, -104), Vector2(36, 36)).has_point(get_local_mouse_position()):
+	if Rect2(u.pos + Vector2(-18, -96 if q >= 2 else -104), Vector2(36, 36)).has_point(get_local_mouse_position()):
 		var label := "조합 → %s" % R.title(res)
 		if scale.x < 0.99:
 			draw_set_transform(c + Vector2(0, -36), 0, Vector2.ONE / scale.x)
