@@ -569,6 +569,7 @@ func activate(act: String, arg, on: bool) -> void:
 			game.continue_endless()
 		"multi": open_multi()
 		"mp_create": game.net.create_room()
+		"mp_code": ask_join_code()
 		"mp_join":
 			if join_code.length() == 4:
 				game.net.join_room(join_code)
@@ -642,6 +643,22 @@ func _process(dt: float) -> void:
 	if int(clock / 9.0) != int((clock - dt) / 9.0):
 		tip_index = (tip_index + 1) % D.TIPS.size()
 	queue_redraw()
+
+func ask_join_code() -> void:
+	"""폰에는 키보드가 없으니 브라우저 입력창으로 방 코드를 받는다"""
+	if not OS.has_feature("web"):
+		return
+	var v = JavaScriptBridge.eval("(function(){var s=prompt('방 코드 4자리를 입력하세요','');return s==null?'':s;})()", true)
+	var code := ""
+	for ch in String(v if v != null else "").to_upper():
+		if (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9"):
+			code += ch
+	if code == "":
+		return
+	join_code = code.substr(0, 4)
+	click()
+	if join_code.length() == 4:
+		game.net.join_room(join_code)
 
 # ───────────── 그리기 도구 ─────────────
 func btn(r: Rect2, act: String, arg = null, tip: String = "", on: bool = true) -> bool:
@@ -826,8 +843,9 @@ func draw_multi() -> void:
 			P.text(self, Vector2(640, c.position.y + 10), "내 이름 · " + net.my_name, 24, P.CREAM, 1)
 			label_button(Rect2(c.position.x + 40, c.position.y + 70, 300, 120), "방 만들기", "gold", "mp_create", null, "새 방을 만들고 코드를 친구에게 알려 주세요", true, 36)
 			var jr := Rect2(c.end.x - 340, c.position.y + 70, 300, 120)
+			btn(jr, "mp_code", null, "눌러서 코드를 입력하세요 (키보드로도 됩니다)")
 			P.panel(self, jr, "night", 1.0)
-			P.text_plain(self, Vector2(jr.get_center().x, jr.position.y + 10), "방 코드 입력", 20, DIM, 1)
+			P.text_plain(self, Vector2(jr.get_center().x, jr.position.y + 10), "방 코드 입력 · 눌러서 입력", 20, DIM, 1)
 			for i in range(4):
 				var cr := Rect2(jr.position.x + 34 + i * 60, jr.position.y + 40, 50, 60)
 				draw_rect(cr, Color("1a1424"))
