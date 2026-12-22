@@ -1092,7 +1092,49 @@ func altar_auto(skip: Array = []) -> bool:
 func altar_pool(rank: int) -> Array:
 	return R.SUMMON_POOLS[rank] if rank < 3 else R.LEGENDS
 
-func altar_spin() -> Dictionary:
+func altar_spin_all(skip: Array = []) -> Array:
+	"""윤회단에 올린 등급(비었으면 가장 낮은 등급)의 장수를 셋씩 묶어 되는 만큼 한 번에 돌린다.
+	잠근 장수와 이번에 새로 나온 장수는 쓰지 않는다."""
+	if not can_play():
+		return []
+	var rank := altar_rank()
+	if rank < 0:
+		for r in range(3):
+			if bench.filter(func(u): return int(u.rank) == r and not skip.has(u.uid)).size() >= 3:
+				rank = r
+				break
+	if rank < 0:
+		notify("보관소에 같은 등급(희귀 이하) 장수가 셋 이상 있어야 합니다", true)
+		if sfx:
+			sfx.play("deny")
+		return []
+	var avoid: Array = skip.duplicate()
+	for u in bench:
+		if int(u.rank) != rank:
+			avoid.append(u.uid)
+	var results: Array = []
+	while results.size() < 300:
+		if altar.size() < 3:
+			var pool := bench.filter(func(u): return not avoid.has(u.uid) and not altar.has(u.uid))
+			if altar.size() + pool.size() < 3:
+				break
+			altar_auto(avoid)
+		if altar.size() < 3:
+			break
+		var res := altar_spin(true)
+		if res.is_empty():
+			break
+		avoid.append(int(res.uid))
+		results.append(res)
+	if results.is_empty():
+		return []
+	if sfx:
+		sfx.play("legend" if results.any(func(r): return r.up) else "merge")
+	if hud and me():
+		hud.altar_batch(results)
+	return results
+
+func altar_spin(quiet := false) -> Dictionary:
 	"""윤회단의 셋을 무작위 한 명으로. 낮은 확률로 한 단계 위."""
 	if not can_play():
 		return {}
@@ -1118,9 +1160,11 @@ func altar_spin() -> Dictionary:
 	u.investment = invest
 	bench.append(u)
 	discover(id)
+	var res := {"uid": u.uid, "id": id, "rank": r2, "up": up, "from": from}
+	if quiet:
+		return res
 	if sfx:
 		sfx.play("legend" if up else "merge")
-	var res := {"uid": u.uid, "id": id, "rank": r2, "up": up, "from": from}
 	if hud and me():
 		hud.altar_result(res)
 	return res
@@ -2516,7 +2560,7 @@ func ids_of(v) -> Array:
 
 # 명령별 필요한 인자 수 (잘못된 명령이 와도 모두의 게임이 멈추지 않게)
 const CMD_ARGS := {"summon": 1, "sell": 2, "craft": 3, "stop": 2, "hold": 2, "move": 5, "focus": 3, "train": 2, "gamble": 2,
-	"challenge": 2, "next": 1, "store": 2, "store_rank": 2, "deploy": 2, "deploy_all": 1, "altar": 2, "altar_auto": 1, "auto_store": 2,
+	"challenge": 2, "next": 1, "store": 2, "store_rank": 2, "deploy": 2, "deploy_all": 1, "altar": 2, "altar_auto": 1, "spin_all": 1, "auto_store": 2,
 	"spin": 1, "pause": 1, "speed": 1, "leave": 1, "boon": 2, "give": 2, "gift": 2, "ping": 2, "awaken": 2}
 
 func exec(s: int, c: Array) -> bool:
@@ -2567,6 +2611,7 @@ func exec(s: int, c: Array) -> bool:
 		"ping": ok = ping(int(c[1]))
 		"awaken": ok = awaken(int(c[1]))
 		"spin": ok = not altar_spin().is_empty()
+		"spin_all": ok = not altar_spin_all(c[1] if c.size() > 1 and c[1] is Array else []).is_empty()
 		"pause":
 			toggle_pause()
 			ok = true

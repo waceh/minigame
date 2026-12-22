@@ -192,6 +192,22 @@ func test_bench_and_altar() -> void:
 			idx3 = i
 	ok(game.craft(idx3) and game.bench.is_empty() and game.owned_count(44) == 1 and game.units.size() == 1, "병영 장수로 조합하면 필드로 나온다")
 	ok(game.bench_store([game.units[0].uid]) == 1 and game.altar_auto() == false, "희귀 이상 혼자로는 자동 채우기 안 됨")
+	# 모두 돌리기: 흔함 10명(1명 잠금) + 안흔함 3명 → 흔함 9명을 셋씩 3번, 안흔함과 잠근 장수는 그대로
+	fresh()
+	game.bench.clear()
+	game.altar.clear()
+	for k in range(10):
+		game.bench.append(game.make_unit(30 if k % 2 == 0 else 24, Vector2.ZERO))
+	for k in range(3):
+		game.bench.append(game.make_unit(int(R.SUMMON_POOLS[1][0]), Vector2.ZERO))
+	var keep: int = game.bench[0].uid
+	var rs: Array = game.altar_spin_all([keep])
+	ok(rs.size() == 3 and game.altar.is_empty(), "모두 돌리기: 흔함 9명을 셋씩 3번 (%d)" % rs.size())
+	ok(game.bench.size() == 1 + 3 + 3 and game.any_unit(keep).size() > 0, "잠근 장수와 다른 등급은 남고 결과 셋이 들어온다 (%d)" % game.bench.size())
+	ok(rs.all(func(r): return [0, 1].has(int(r.rank))), "결과는 흔함 또는 안흔함")
+	ok(game.exec(0, ["spin_all", []]), "명령으로도 모두 돌리기")
+	game.bench.clear()
+	ok(game.altar_spin_all().is_empty(), "장수가 없으면 모두 돌리기 안 됨")
 
 func test_convenience() -> void:
 	fresh()

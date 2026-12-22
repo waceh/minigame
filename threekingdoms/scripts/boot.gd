@@ -8,6 +8,24 @@ const BASE := Vector2(1280, 800)
 var vp: SubViewport
 var view: Sprite2D
 var rotated := false
+var allow_rotate := true   # 게임 페이지의 '화면 돌리기' 버튼 (localStorage 'tk.rotate', '0'이면 끔)
+var check_t := 0.0
+
+func _read_allow_rotate() -> bool:
+	if not OS.has_feature("web"):
+		return true
+	var v = JavaScriptBridge.eval("(function(){try{return localStorage.getItem('tk.rotate')!=='0'}catch(e){return true}})()", true)
+	return v != false
+
+func _process(dt: float) -> void:
+	check_t -= dt
+	if check_t > 0.0:
+		return
+	check_t = 0.5
+	var a := _read_allow_rotate()
+	if a != allow_rotate:
+		allow_rotate = a
+		_layout()
 
 func _ready() -> void:
 	var win := get_window()
@@ -23,6 +41,7 @@ func _ready() -> void:
 	view.texture = vp.get_texture()
 	view.centered = true
 	add_child(view)
+	allow_rotate = _read_allow_rotate()
 	win.size_changed.connect(_layout)
 	_layout()
 
@@ -30,7 +49,7 @@ func _layout() -> void:
 	var screen := Vector2(get_window().size)
 	if screen.x <= 0 or screen.y <= 0:
 		return
-	rotated = screen.y > screen.x * 1.05
+	rotated = allow_rotate and screen.y > screen.x * 1.05
 	var fit := screen if not rotated else Vector2(screen.y, screen.x)
 	var s: float = minf(fit.x / BASE.x, fit.y / BASE.y)
 	# 화면에 보일 크기 그대로 그려서 글자·도트가 흐려지지 않게 한다

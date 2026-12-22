@@ -257,7 +257,10 @@ func on_key(event: InputEventKey) -> bool:
 				KEY_V: game.store_or_deploy()
 				KEY_R:
 					if window == "bench":
-						spin_altar()
+						if event.shift_pressed:
+							spin_altar_all()
+						else:
+							spin_altar()
 					else:
 						return false
 				KEY_1, KEY_2, KEY_3, KEY_4, KEY_5, KEY_6:
@@ -531,6 +534,7 @@ func activate(act: String, arg, on: bool) -> void:
 				game.issue(["altar_auto", game.locked.keys()])
 				click()
 		"spin": spin_altar()
+		"spin_all": spin_altar_all()
 		"page":
 			recipe_page += 1
 			click()
@@ -1807,10 +1811,30 @@ func spin_altar() -> void:
 		return
 	game.issue(["spin"])
 
+func spin_altar_all() -> void:
+	if altar_busy():
+		return
+	game.issue(["spin_all", game.locked.keys()])
+
 func altar_result(res: Dictionary) -> void:
 	altar_fx = res.duplicate()
 	altar_fx.t = 0.0
 	altar_fx.shown = false
+
+func altar_batch(results: Array) -> void:
+	"""모두 돌리기 결과: 가장 좋은 결과를 윤회단에 보여 주고, 몇 번 돌렸는지 알린다"""
+	var best: Dictionary = results[0]
+	var ups := 0
+	for r in results:
+		if r.up:
+			ups += 1
+		if int(r.rank) > int(best.rank):
+			best = r
+	altar_result(best)
+	var msg := "윤회 %d번 · %d명이 %d명으로" % [results.size(), results.size() * 3, results.size()]
+	if ups > 0:
+		msg += " · 대성공 %d" % ups
+	toast(msg, P.GOLD)
 
 func draw_bench(c: Rect2) -> void:
 	# 왼쪽: 보관소 (같은 장수는 한 칸, 희귀 이하만 윤회단에)
@@ -1909,8 +1933,29 @@ func draw_bench(c: Rect2) -> void:
 	P.text_plain(self, Vector2(ar.get_center().x, ar.position.y + 222), line1, 20, P.CREAM, 1)
 	P.text_plain(self, Vector2(ar.get_center().x, ar.position.y + 246), line2, 20, P.GOLD if rnk >= 0 else DIM, 1)
 	var full: bool = game.altar.size() >= 3 and not altar_busy()
-	label_button(Rect2(ar.position.x + 12, ar.end.y - 108, ar.size.x - 24, 44), "자동 채우기", "dark", "altar_auto", null, "보관소에서 같은 등급 셋을 골라 올립니다", game.altar.size() < 3 and not altar_busy(), 20)
+	var half := (ar.size.x - 30) / 2.0
+	label_button(Rect2(ar.position.x + 12, ar.end.y - 108, half, 44), "자동 채우기", "dark", "altar_auto", null, "보관소에서 같은 등급 셋을 골라 올립니다", game.altar.size() < 3 and not altar_busy(), 20)
+	var all_rank := altar_all_rank()
+	var all_n := altar_all_count(all_rank)
+	label_button(Rect2(ar.position.x + 18 + half, ar.end.y - 108, half, 44), "모두 ×%d  Shift+R" % all_n if all_n > 0 else "모두 돌리기", "jade", "spin_all", null,
+		("%s 장수를 셋씩 묶어 %d번 한꺼번에 돌립니다 (Shift+R)\n잠근 장수는 빼고, 새로 나온 장수는 다시 쓰지 않습니다" % [R.RANKS[all_rank], all_n]) if all_n > 0 else "같은 등급(희귀 이하) 장수가 셋 이상 있어야 합니다",
+		all_n > 0 and not altar_busy(), 20)
 	label_button(Rect2(ar.position.x + 12, ar.end.y - 58, ar.size.x - 24, 46), "돌리기  R", "gold", "spin", null, "셋을 바쳐 무작위 장수 하나 (R)\n결과는 보관소로 들어옵니다", full, 24)
+
+func altar_all_rank() -> int:
+	"""모두 돌리기가 쓸 등급: 윤회단에 올린 등급, 비었으면 셋 이상 있는 가장 낮은 등급"""
+	var rk: int = game.altar_rank()
+	if rk >= 0:
+		return rk
+	for r in range(3):
+		if game.bench.filter(func(u): return int(u.rank) == r and not game.locked.has(u.uid)).size() >= 3:
+			return r
+	return -1
+
+func altar_all_count(rk: int) -> int:
+	if rk < 0:
+		return 0
+	return game.bench.filter(func(u): return int(u.rank) == rk and not game.locked.has(u.uid)).size() / 3
 
 func draw_train(c: Rect2) -> void:
 	for i in range(4):
