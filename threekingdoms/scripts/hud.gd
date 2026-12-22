@@ -1934,10 +1934,10 @@ func draw_bench(c: Rect2) -> void:
 	P.text_plain(self, Vector2(ar.get_center().x, ar.position.y + 246), line2, 20, P.GOLD if rnk >= 0 else DIM, 1)
 	var full: bool = game.altar.size() >= 3 and not altar_busy()
 	var half := (ar.size.x - 30) / 2.0
-	label_button(Rect2(ar.position.x + 12, ar.end.y - 108, half, 44), "자동 채우기", "dark", "altar_auto", null, "보관소에서 같은 등급 셋을 골라 올립니다", game.altar.size() < 3 and not altar_busy(), 20)
+	label_button(Rect2(ar.position.x + 12, ar.end.y - 108, half, 44), "채우기", "dark", "altar_auto", null, "보관소에서 같은 등급 셋을 골라 올립니다", game.altar.size() < 3 and not altar_busy(), 20)
 	var all_rank := altar_all_rank()
 	var all_n := altar_all_count(all_rank)
-	label_button(Rect2(ar.position.x + 18 + half, ar.end.y - 108, half, 44), "모두 ×%d  Shift+R" % all_n if all_n > 0 else "모두 돌리기", "jade", "spin_all", null,
+	label_button(Rect2(ar.position.x + 18 + half, ar.end.y - 108, half, 44), "모두 ×%d" % all_n if all_n > 0 else "모두", "jade", "spin_all", null,
 		("%s 장수를 셋씩 묶어 %d번 한꺼번에 돌립니다 (Shift+R)\n잠근 장수는 빼고, 새로 나온 장수는 다시 쓰지 않습니다" % [R.RANKS[all_rank], all_n]) if all_n > 0 else "같은 등급(희귀 이하) 장수가 셋 이상 있어야 합니다",
 		all_n > 0 and not altar_busy(), 20)
 	label_button(Rect2(ar.position.x + 12, ar.end.y - 58, ar.size.x - 24, 46), "돌리기  R", "gold", "spin", null, "셋을 바쳐 무작위 장수 하나 (R)\n결과는 보관소로 들어옵니다", full, 24)
