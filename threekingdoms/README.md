@@ -102,6 +102,8 @@
 - 화면은 위 두 칸이 두 사람의 전장(1 · 2), 아래 두 칸이 각자의 보관소(3 · 4)입니다. 기본 화면은 내 진영만 크게 보여 줍니다. 오른쪽 위 미니맵에 네 칸이 모두 보입니다. 두 진영의 장수(자리 색)와 적(빨강), 적장(깜빡이는 큰 점)이 보이고, 곧 내 칸으로 넘어올 적은 노랗게 깜빡이며 '곧 넘어옴'으로 알려 줍니다. 적이 많이 쌓인 진영은 빨갛게 깜빡입니다.
 - 미니맵이나 F1/F2로 상대 진영을 크게 볼 수 있습니다(구경만, 조작은 내 진영만). Esc나 내 번호로 돌아옵니다. Z는 네 칸(전장 둘, 보관소 둘)을 한 화면에 보는 보기입니다.
 - 동기화는 락스텝 방식입니다. 중계 서버가 0.1초마다 모두의 명령을 한 턴으로 묶어 보내고, 모든 브라우저가 같은 시드로 같은 시뮬레이션을 돌립니다. 서버는 게임 규칙을 모릅니다.
+- **재접속**: 연결이 끊기면 저절로 다시 붙어 놓친 턴만 빠르게 따라잡습니다(2분까지 시도). 그동안 게임은 계속되고 장수가 자리를 지킵니다. 새로고침하거나 브라우저가 꺼졌다 켜져도 하던 자리로 돌아옵니다(같은 탭이면 자동, 아니면 멀티 화면의 **하던 판으로 돌아가기**). 상대가 하고 있는 동안은 자리가 남아 있고, 둘 다 끊기면 판이 멈춘 채 1분 동안 기다립니다. **방 나가기**로 나가면 돌아올 수 없습니다.
+  - 게임은 20초마다 판을 브라우저에 저장합니다(웹은 `localStorage`의 `tk.multi.자리`, 그 밖에는 `user://tk_multi_v1_자리.dat`). 시뮬레이션 규칙이 바뀌는 버전에서는 `game.gd`의 `multi_state()` 저장 버전(`v`)을 올리세요.
 - **함께하기**: 미니맵 아래 버튼으로 금화 50을 보내거나, 고른 장수를 상대 보관소로 보내고, '도와줘!' '좋아!' 신호를 보냅니다(상대 화면 미니맵이 깜빡입니다).
 - 강화 카드는 사람마다 따로 받고, 멀티에서는 게임이 멈추지 않습니다.
 - 중계 서버는 `server/`에 있습니다. 실행과 배포는 `server/README.md`를 보세요.
@@ -152,9 +154,11 @@ godot --headless --path threekingdoms --script tests/game_test.gd      # 규칙 
 godot --headless --path threekingdoms --script tests/smoke_test.gd     # 30진 끝까지 자동 진행
 godot --headless --path threekingdoms --script tests/balance_sim.gd    # 난이도별 자동 플레이 결과
 godot --headless --path threekingdoms --script tests/multi_test.gd     # 멀티 락스텝(2인): 같은 명령이면 두 게임이 끝까지 같은지
+node --test threekingdoms/server/room.test.mjs                           # 중계 서버 방 규칙
 node threekingdoms/server/relay.mjs &                                    # 중계 서버를 띄운 뒤
 godot --headless --path threekingdoms --script tests/net_client.gd -- create /tmp/code /tmp/a.json &
 godot --headless --path threekingdoms --script tests/net_client.gd -- join /tmp/code /tmp/b.json   # 실제 서버로 두 봇 접속
+#   끝에 drop(연결 끊기)이나 reload(게임을 껐다 켜기)를 붙이면 재접속까지 검사한다
 godot --path threekingdoms --resolution 1280x800 --script tests/preview.gd -- /tmp/out       # 화면별 스크린샷
 godot --headless --path threekingdoms --export-pack Web "$PWD/threekingdoms/web/index.pck"
 ```

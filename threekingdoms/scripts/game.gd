@@ -30,6 +30,9 @@ const MELEE_REACH := 58.0
 const MOVE_SPEED := 130.0
 const SAVE_PATH := "user://tk_save_v6.json"
 const RUN_PATH := "user://tk_run_v1.dat"     # 혼자 하던 판 이어하기
+const MULTI_PATH := "user://tk_multi_v1_%d.dat"   # 멀티: 새로고침해도 돌아오게 (자리마다 하나)
+const SNAP_TURNS := 200     # 멀티 판을 저장하는 간격 (20초)
+const CATCH_TURNS := 30     # 이만큼 밀리면 따라잡는 중으로 본다
 # 멀티: 2×2 네 칸, 칸마다 한 사람. 적은 시계 방향(0→1→3→2)으로 칸을 넘어간다
 const RING := [0, 1, 3, 2]
 const MAX_SEATS := 2      # 4인은 웹에서 너무 무거워 2인으로
@@ -47,7 +50,7 @@ var fields: Array = []
 var boxes: Array = []
 var field:
 	get:
-		return fields[fx_q] if fx_q < fields.size() else null
+		return fields[fx_q] if fx_q < fields.size() and not catching else null
 var hud
 var sfx
 var rng := RandomNumberGenerator.new()
@@ -120,6 +123,9 @@ var step_budget := 0.0
 var last_turn := -1
 var next_turn := 0         # 서버에서 받을 차례인 턴 번호
 var desynced := false
+var last_hash := ""       # 마지막으로 서버에 보낸 상태 요약 (50턴마다)
+var catching := false      # 멀티: 놓친 턴을 빠르게 따라잡는 중 (소리·효과를 끈다)
+var multi_path := MULTI_PATH
 
 # 선택과 명령
 var selection: Array = []
@@ -251,6 +257,118 @@ func resume_run(d: Dictionary = {}) -> bool:
 		hud.toast("제%d진에서 이어 갑니다 · P로 시작" % wave, Color("8cffc0"))
 	return true
 
+# ───────────── 멀티 이어하기: 새로고침하거나 브라우저가 꺼져도 하던 자리로 ─────────────
+# 턴 경계에서 판 전체를 저장해 두고, 돌아오면 그 뒤의 턴만 서버에서 받아 따라잡는다.
+# 규칙(시뮬레이션)이 바뀌는 버전에서는 v를 올린다.
+func multi_ok() -> bool:
+	return persist or multi_path != MULTI_PATH
+
+func multi_state(turn: int) -> Dictionary:
+	"""turn번 턴을 실행하기 직전의 판"""
+	switch_seat(local_seat)
+	for k in SEAT_KEYS:
+		seats[cur][k] = get(k)
+	var d := {"v": 1, "time": Time.get_unix_time_from_system(), "room": net.room, "token": net.token, "game": net.game_no,
+		"seat": local_seat, "turn": turn, "names": seat_names, "active": active, "seats": seats, "paused": paused,
+		"rng_seed": rng.seed, "rng_state": rng.state}
+	for k in RUN_KEYS:
+		d["r_" + k] = get(k)
+	return d
+
+func save_multi(turn: int) -> void:
+	if not multi or not multi_ok() or net.token == "":
+		return
+	multi_write(local_seat, multi_state(turn))
+	tab_seat(local_seat)
+
+func multi_web() -> bool:
+	# 웹의 user://는 탭마다 따로 읽어 두었다가 통째로 덮어써서, 같은 브라우저의 다른 탭이 저장한 판을 지운다
+	return OS.has_feature("web") and multi_path == MULTI_PATH
+
+func multi_write(s: int, d: Dictionary) -> void:
+	if multi_web():
+		JavaScriptBridge.eval("try{localStorage.setItem('tk.multi.%d','%s')}catch(e){}" % [s, Marshalls.variant_to_base64(d)], true)
+		return
+	var f := FileAccess.open(multi_path % s, FileAccess.WRITE)
+	if f:
+		f.store_var(d)
+
+func multi_read(s: int):
+	if multi_web():
+		var v = JavaScriptBridge.eval("(function(){try{return localStorage.getItem('tk.multi.%d')||''}catch(e){return ''}})()" % s, true)
+		return Marshalls.base64_to_variant(v) if v is String and v != "" else null
+	if not FileAccess.file_exists(multi_path % s):
+		return null
+	var f := FileAccess.open(multi_path % s, FileAccess.READ)
+	return f.get_var() if f else null
+
+func multi_info() -> Dictionary:
+	"""돌아갈 수 있는 멀티 판 (이 탭의 자리 먼저, 없으면 가장 최근). 30분이 지났으면 없는 것으로 본다"""
+	var best := {}
+	if not multi_ok():
+		return best
+	var mine := tab_seat()
+	for s in range(MAX_SEATS):
+		var d = multi_read(s)
+		if typeof(d) != TYPE_DICTIONARY or int(d.get("v", 0)) != 1 or Time.get_unix_time_from_system() - float(d.time) > 1800.0:
+			continue
+		if s == mine:
+			return d
+		if best.is_empty() or float(d.time) > float(best.time):
+			best = d
+	return best
+
+func clear_multi() -> void:
+	tab_seat(-1)
+	if not multi_ok() or net.seat < 0:
+		return
+	if multi_web():
+		JavaScriptBridge.eval("try{localStorage.removeItem('tk.multi.%d')}catch(e){}" % net.seat, true)
+	elif FileAccess.file_exists(multi_path % net.seat):
+		DirAccess.remove_absolute(multi_path % net.seat)
+
+func tab_seat(s = null) -> int:
+	"""이 브라우저 탭이 앉아 있던 자리 (같은 브라우저의 두 탭이 서로의 판을 집지 않게). -1이면 지운다"""
+	if not OS.has_feature("web") or not persist:
+		return -1
+	if s != null:
+		JavaScriptBridge.eval("try{%s}catch(e){}" % ("sessionStorage.setItem('tk.seat','%d')" % s if s >= 0 else "sessionStorage.removeItem('tk.seat')"), true)
+		return s
+	var v = JavaScriptBridge.eval("(function(){try{return sessionStorage.getItem('tk.seat')||''}catch(e){return ''}})()", true)
+	return int(v) if v != null and String(v) != "" else -1
+
+func restore_multi(d: Dictionary) -> void:
+	var list: Array = []
+	for s in d.active:
+		list.append({"seat": s, "name": d.names[s]})
+	new_game(int(d.r_diff), list, int(d.seat), false, true)
+	for k in RUN_KEYS:
+		set(k, d["r_" + k])
+	seats = d.seats
+	load_seat(local_seat)
+	paused = d.paused
+	rng.seed = int(d.rng_seed)
+	rng.state = int(d.rng_state)
+	next_turn = int(d.turn)
+	last_turn = next_turn - 1
+	emap.clear()
+	for e in enemies:
+		emap[e.uid] = e
+	for f in fields:
+		f.set_chapter(D.chapter_index(wave), false)
+	if hud:
+		hud.banners.clear()
+
+func set_catching(on: bool) -> void:
+	if on == catching:
+		return
+	catching = on
+	if sfx:
+		sfx.quiet = on
+	if hud and not on:
+		hud.clear_notices()
+		hud.toast("하던 판을 따라잡았습니다", Color("8cffc0"))
+
 func continue_endless() -> bool:
 	"""천하 평정 뒤 무한 진격: 같은 판을 그대로 이어 간다"""
 	if multi or state != "result" or not result.get("won", false):
@@ -310,6 +428,7 @@ func new_game(difficulty: int = 1, seat_list: Array = [], me_seat: int = 0, week
 		local_seat = 0
 	cur = local_seat
 	fx_q = local_seat
+	catching = false
 	load_seat(local_seat)
 	boss_uids = []
 	turn_queue.clear()
@@ -378,7 +497,14 @@ func end_game(won: bool, reason: String = "") -> void:
 	if state != "play":
 		return
 	state = "result"
-	clear_run()
+	if multi:
+		clear_multi()
+		if catching:
+			catching = false
+			sfx.quiet = false
+			hud.clear_notices()
+	else:
+		clear_run()
 	var reached := wave if won else maxi(0, wave - 1)
 	var best: Array = save.best
 	best[diff] = maxi(int(best[diff]), reached)
@@ -425,6 +551,8 @@ func go_title() -> void:
 	selected = -1
 	if multi and net:
 		net.leave()
+		tab_seat(-1)
+	catching = false
 	multi = false
 	seats = [new_seat()]
 	active = [0]
@@ -458,7 +586,7 @@ func load_seat(s: int) -> void:
 	cur = s
 	fx_q = s
 	if sfx:
-		sfx.quiet = multi and s != local_seat
+		sfx.quiet = catching or (multi and s != local_seat)
 
 func switch_seat(s: int) -> void:
 	if s == cur or s >= seats.size():
@@ -2556,6 +2684,9 @@ func issue(c: Array) -> bool:
 	if multi:
 		if state != "play":
 			return false
+		if net.state == "back" or catching:
+			notify("다시 연결하는 중입니다", true)
+			return false
 		net.send({"t": "cmd", "c": c})
 		return true
 	return exec(local_seat, c)
@@ -2570,7 +2701,7 @@ func ids_of(v) -> Array:
 # 명령별 필요한 인자 수 (잘못된 명령이 와도 모두의 게임이 멈추지 않게)
 const CMD_ARGS := {"summon": 1, "sell": 2, "craft": 3, "stop": 2, "hold": 2, "move": 5, "focus": 3, "train": 2, "gamble": 2,
 	"challenge": 2, "next": 1, "store": 2, "store_rank": 2, "deploy": 2, "deploy_all": 1, "altar": 2, "altar_auto": 1, "spin_all": 1, "auto_store": 2,
-	"spin": 1, "pause": 1, "speed": 1, "leave": 1, "boon": 2, "give": 2, "gift": 2, "ping": 2, "awaken": 2}
+	"spin": 1, "pause": 1, "speed": 1, "leave": 1, "lost": 1, "back": 1, "boon": 2, "give": 2, "gift": 2, "ping": 2, "awaken": 2}
 
 func exec(s: int, c: Array) -> bool:
 	if c.is_empty() or not active.has(s):
@@ -2632,10 +2763,24 @@ func exec(s: int, c: Array) -> bool:
 		"leave":
 			if multi and hud:
 				hud.toast("%s님이 나갔습니다. 장수는 그 자리를 계속 지킵니다" % seat_names[s], Color("ff9a8a"))
-			seat_names[s] = seat_names[s] + " (나감)"
+			seat_note(s, " (나감)")
+		"lost":
+			seat_note(s, " (끊김)")
+			if hud and s != local_seat:
+				hud.toast("%s 연결이 끊겼습니다. 돌아올 때까지 장수가 자리를 지킵니다" % base_name(s), Color("ff9a8a"))
+		"back":
+			seat_note(s, "")
+			if hud and s != local_seat:
+				hud.toast("%s님이 돌아왔습니다!" % base_name(s), Color("8cffc0"))
 	switch_seat(local_seat)
 	prune_selection()
 	return ok
+
+func base_name(s: int) -> String:
+	return String(seat_names[s]).trim_suffix(" (끊김)").trim_suffix(" (나감)")
+
+func seat_note(s: int, note: String) -> void:
+	seat_names[s] = base_name(s) + note
 
 # ───────────── 멀티 턴 진행 ─────────────
 func start_multi(seed: int, difficulty: int, seat_list: Array, me_seat: int) -> void:
@@ -2650,8 +2795,13 @@ func start_multi(seed: int, difficulty: int, seat_list: Array, me_seat: int) -> 
 func on_turn(n: int, cmds: Array) -> void:
 	if not multi or state != "play":
 		return
-	if n != next_turn:
-		# 턴이 빠지면 상대와 다른 판이 된다: 어긋난 채로 이어 가지 않고 멈춘다
+	if n < next_turn:
+		return   # 이미 받은 턴
+	if n > next_turn:
+		# 턴이 빠지면 상대와 다른 판이 된다: 빠진 턴부터 다시 받는다. 그럴 수 없는 서버면 멈춘다
+		if net.token != "":
+			net.go_back()
+			return
 		on_net_closed("서버 신호를 놓쳐 상대와 판이 어긋났습니다. 방을 다시 만들어 주세요.")
 		net.leave()
 		return
@@ -2663,6 +2813,11 @@ func run_turns(dt: float) -> void:
 		turn_queue.clear()
 		return
 	step_budget = minf(step_budget + dt * 60.0 * speed, 24.0)
+	if turn_queue.size() > CATCH_TURNS:
+		set_catching(true)
+	elif catching and turn_queue.size() <= 3:
+		set_catching(false)
+	var began := Time.get_ticks_msec()
 	var behind := turn_queue.size() > 3
 	var guard := 0
 	while guard < 600:
@@ -2670,6 +2825,8 @@ func run_turns(dt: float) -> void:
 		if turn_steps > 0:
 			if step_budget < 1.0 and not behind:
 				break
+			if catching and Time.get_ticks_msec() - began > 40:
+				break   # 따라잡는 동안에도 화면이 멈추지 않게 나눠서 계산
 			step(TICK)
 			turn_steps -= 1
 			step_budget -= 1.0
@@ -2679,8 +2836,11 @@ func run_turns(dt: float) -> void:
 			# 한 턴을 미리 받아 두고 실행: 서버 턴이 조금 늦게 와도 멈칫하지 않는다
 			var t: Array = turn_queue.pop_front()
 			last_turn = int(t[0])
+			if last_turn % SNAP_TURNS == 0 and not catching:
+				save_multi(last_turn)
 			if last_turn % 50 == 0 and last_turn > 0:
-				net.send({"t": "hash", "n": last_turn, "h": state_hash()})
+				last_hash = state_hash()
+				net.send({"t": "hash", "n": last_turn, "h": last_hash})
 			for c in t[1]:
 				if c is Array and c.size() >= 2 and c[1] is Array:
 					exec(int(c[0]), c[1])

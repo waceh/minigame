@@ -3,7 +3,7 @@
 // 접속: ws://주소:8787/?create=1&name=이름  또는  ?join=ABCD&name=이름
 import http from 'node:http'
 import crypto from 'node:crypto'
-import { Room, makeCode } from './room.mjs'
+import { Room, makeCode, backInfo } from './room.mjs'
 
 const PORT = Number(process.env.PORT || 8787)
 const rooms = new Map()
@@ -30,7 +30,7 @@ server.on('upgrade', (req, socket) => {
     room = rooms.get(String(url.searchParams.get('join') || '').toUpperCase())
     if (!room) { send(JSON.stringify({ t: 'error', msg: '방을 찾을 수 없습니다' })); return closeSoon(socket) }
   }
-  const r = room.join(url.searchParams.get('name'), send)
+  const r = room.join(url.searchParams.get('name'), send, () => socket.end(), backInfo(url.searchParams))
   if (r.error) { send(JSON.stringify({ t: 'error', msg: r.error })); return closeSoon(socket) }
   const player = r.player
   let buf = Buffer.alloc(0)
@@ -42,10 +42,10 @@ server.on('upgrade', (req, socket) => {
       buf = buf.subarray(f.len)
       if (f.op === 8) { socket.end(); return }
       if (f.op === 9) { socket.write(frame(f.data, 10)); continue }
-      if (f.op === 1) room.message(player, f.data.toString('utf8'))
+      if (f.op === 1) room.message(player, f.data.toString('utf8'), r.conn)
     }
   })
-  const gone = () => room.leave(player)
+  const gone = () => room.leave(player, r.conn)
   socket.on('close', gone)
   socket.on('error', gone)
 })

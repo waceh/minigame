@@ -74,8 +74,16 @@ func run() -> void:
 	var transferred := false
 	var mismatch := -1
 	var t := 0
+	a.multi_path = "user://tk_multi_test_%d.dat"
+	a.net.token = "t"
+	a.net.seat = 0
+	var log: Array = []
+	var snap := {}
 	while t < 2400 and a.state == "play":
 		var cmds := bot_cmds(a, t)
+		log.append(cmds)
+		if t == 1300:
+			snap = a.multi_info()
 		a.on_turn(t, cmds)
 		b.on_turn(t, JSON.parse_string(JSON.stringify(cmds)))
 		a.run_turns(0.1)
@@ -101,6 +109,40 @@ func run() -> void:
 		per.append(a.seat_units(s).size())
 	ok(per.min() > 5, "모든 자리에 장수가 있다 %s" % str(per))
 	ok(a.seat_units(1).size() == b.units.size(), "B는 2P 자리를 불러 두고 있다")
+	# 새로고침: 저장한 판에 놓친 턴만 돌리면 계속하던 쪽과 똑같아진다
+	ok(int(snap.get("turn", -1)) == 1200, "20초마다 턴 경계에서 저장한다 (%s)" % str(snap.get("turn")))
+	var r = load("res://main.tscn").instantiate()
+	r.persist = false
+	root.add_child(r)
+	r.set_process(false)
+	r.restore_multi(snap)
+	ok(r.multi and r.state == "play" and r.local_seat == 0 and r.next_turn == 1200, "저장한 자리와 턴으로 돌아온다")
+	for n in range(1200, log.size()):
+		r.on_turn(n, JSON.parse_string(JSON.stringify(log[n])))
+	r.run_turns(0.016)
+	ok(r.catching and r.field == null, "밀린 턴이 많으면 효과를 끄고 따라잡는다")
+	r.net.state = "game"
+	ok(not r.issue(["summon"]), "따라잡는 동안은 명령을 받지 않는다")
+	for g0 in [a, r]:
+		while not g0.turn_queue.is_empty() or g0.turn_steps > 0:
+			g0.run_turns(0.1)
+	ok(a.last_turn == r.last_turn and a.state_hash() == r.state_hash(), "따라잡으면 같은 판 (%s %s)" % [a.state_hash(), r.state_hash()])
+	var sa: Dictionary = a.multi_state(0)
+	var sr: Dictionary = r.multi_state(0)
+	for k in ["seats", "r_enemies", "rng_state", "r_next_uid", "r_wave_time", "r_spawn_left"]:
+		ok(var_to_bytes(sa[k]) == var_to_bytes(sr[k]), "속까지 똑같다: " + k)
+	r.run_turns(0.016)
+	ok(not r.catching and r.field != null and not r.sfx.quiet, "다 따라잡으면 평소대로")
+	r.exec(1, ["lost"])
+	r.exec(1, ["lost"])
+	ok(r.seat_names[1] == "나 (끊김)", "상대가 끊기면 표시한다")
+	r.exec(1, ["back"])
+	ok(r.seat_names[1] == "나", "돌아오면 지운다")
+	r.free()
+	a.clear_multi()
+	ok(a.multi_info().is_empty(), "판을 떠나면 저장을 지운다")
+	a.multi_path = a.MULTI_PATH
+	a.net.token = ""
 	# 한 바퀴 돈 적은 옆 칸으로
 	var g = make([{"seat": 0, "name": "가"}, {"seat": 1, "name": "나"}], 0)
 	var e: Dictionary = g.spawn_enemy("grunt", 0, 0)
@@ -191,6 +233,28 @@ func run() -> void:
 	c.on_turn(5, [])
 	ok(c.state == "result" and c.result.get("net", false) and c.turn_queue.size() == 2, "빠진 턴이 있으면 멈추고 알린다")
 	ok(c.net.state == "idle", "방에서도 나온다")
+	# 표가 있으면 멈추지 않고 빠진 턴부터 다시 받는다
+	c.start_multi(7, 1, two, 0)
+	c.net.state = "game"
+	c.net.token = "t"
+	c.on_turn(0, [])
+	c.on_turn(3, [])
+	ok(c.state == "play" and c.net.state == "back" and c.next_turn == 1, "빠진 턴이 있으면 다시 연결한다")
+	ok(not c.issue(["summon"]), "끊긴 동안은 명령을 받지 않는다")
+	c.on_turn(0, [])
+	c.on_turn(1, [])
+	ok(c.next_turn == 2 and c.turn_queue.size() == 2, "이미 받은 턴은 버리고 이어 받는다")
+	c.net._refused = true
+	c.net.error = "x"
+	c.net._back_process(0.1)
+	ok(c.state == "result" and c.net.state == "closed", "돌아갈 자리가 없으면 끝낸다")
+	c.net.token = ""
+	c.start_multi(7, 1, two, 0)
+	c.net.state = "game"
+	c.net.token = "t"
+	c.net.handle({"t": "replaced"})
+	ok(c.state == "result" and c.net.state == "closed", "다른 창이 이어받으면 다시 붙지 않는다")
+	c.net.token = ""
 	# 다시 시작하면 0턴부터 받고, 옛 판의 잠금은 넘어오지 않는다 (장수 번호를 1부터 다시 매긴다)
 	c.locked[1] = true
 	c.start_multi(7, 1, two, 0)

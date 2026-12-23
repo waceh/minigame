@@ -1,6 +1,6 @@
 // Cloudflare Workers + Durable Objects 중계 (무료 요금제에서 동작)
 // 방 하나가 Durable Object 하나다. 배포: server/cloudflare 에서 npx wrangler deploy
-import { Room, makeCode } from '../room.mjs'
+import { Room, makeCode, backInfo } from '../room.mjs'
 
 export default {
   async fetch(req, env) {
@@ -45,14 +45,14 @@ export class RoomObject {
       return new Response(null, { status: 101, webSocket: client })
     }
     const room = this.room
-    const r = room.join(url.searchParams.get('name'), send)
+    const r = room.join(url.searchParams.get('name'), send, () => { try { ws.close() } catch {} }, backInfo(url.searchParams))
     if (r.error) {
       send(JSON.stringify({ t: 'error', msg: r.error }))
       setTimeout(() => ws.close(), 200)
       return new Response(null, { status: 101, webSocket: client })
     }
-    ws.addEventListener('message', (e) => room.message(r.player, typeof e.data === 'string' ? e.data : ''))
-    const gone = () => room.leave(r.player)
+    ws.addEventListener('message', (e) => room.message(r.player, typeof e.data === 'string' ? e.data : '', r.conn))
+    const gone = () => room.leave(r.player, r.conn)
     ws.addEventListener('close', gone)
     ws.addEventListener('error', gone)
     return new Response(null, { status: 101, webSocket: client })

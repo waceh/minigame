@@ -29,6 +29,7 @@ var pings: Array = []      # [{q, t}] 미니맵에서 깜빡일 신호
 var store_pulse := 0.0     # 보관소에 장수가 들어왔을 때 탭 깜빡임
 var altar_page := 0
 var run_peek: Dictionary = {}   # 이어할 판 (타이틀에서 1초마다 확인)
+var multi_peek: Dictionary = {}
 var run_peek_t := -10.0
 var hint_t := 0.0
 var buttons: Array = []
@@ -70,6 +71,13 @@ func on_new_game() -> void:
 	recipe_page = 0
 	gamble_fx = {}
 	banners.append({"kind": "big", "title": "출진 준비", "sub": "Space로 장수를 소환하고 적이 오기 전에 진을 갖추세요", "col": P.GOLD, "t": 0.0, "life": 2.6})
+
+func clear_notices() -> void:
+	"""멀티에서 놓친 턴을 따라잡는 동안 쌓인 알림을 지운다"""
+	toasts.clear()
+	banners.clear()
+	cards.clear()
+	pings.clear()
 
 func on_result() -> void:
 	result_t = 0.0
@@ -223,6 +231,10 @@ func on_key(event: InputEventKey) -> bool:
 					go_title()
 			return true
 		"play":
+			if rejoining():
+				if k == KEY_ESCAPE and game.net.state == "back":
+					go_title()
+				return true
 			if window == "boon":
 				if k >= KEY_1 and k <= KEY_3:
 					activate("boon", k - KEY_1, true)
@@ -279,6 +291,9 @@ func on_key(event: InputEventKey) -> bool:
 					return false
 			return true
 	return false
+
+func rejoining() -> bool:
+	return game.multi and (game.net.state == "back" or game.catching)
 
 func open_multi() -> void:
 	title_page = "multi"
@@ -572,6 +587,12 @@ func activate(act: String, arg, on: bool) -> void:
 		"endless":
 			game.continue_endless()
 		"multi": open_multi()
+		"mp_resume":
+			var info: Dictionary = game.multi_info()
+			if not info.is_empty():
+				title_page = "multi"
+				game.net.resume(info)
+				click()
 		"mp_create": game.net.create_room()
 		"mp_code": ask_join_code()
 		"mp_join":
@@ -612,7 +633,11 @@ func _process(dt: float) -> void:
 	if not url_checked and game and game.state == "title" and game.net:
 		url_checked = true
 		var code: String = game.net.url_room()
-		if code.length() == 4:
+		# 멀티 도중 새로고침했으면 하던 자리로 바로 돌아간다
+		var back: Dictionary = game.multi_info()
+		if not back.is_empty() and (String(back.room) == code or game.tab_seat() == int(back.seat)):
+			activate("mp_resume", null, true)
+		elif code.length() == 4:
 			join_code = code
 			title_page = "multi"
 			game.net.join_room(code)
@@ -817,9 +842,7 @@ func draw_title() -> void:
 	button_box(wr, "jade", "weekly", null, wtip)
 	P.text(self, Vector2(wr.get_center().x, wr.position.y + 4), "주간 도전", 24, P.CREAM, 1)
 	P.text_plain(self, Vector2(wr.get_center().x, wr.position.y + 34), wm.name + (" · %d진" % wbest if wbest > 0 else ""), 20, Color("8cffc0"), 1)
-	if clock - run_peek_t > 1.0:
-		run_peek_t = clock
-		run_peek = game.run_info()
+	peek_runs()
 	if not run_peek.is_empty():
 		var rr := Rect2(810, 528, 300, 64)
 		var rname: String = D.DIFFS[int(run_peek.diff)].name if int(run_peek.get("week_mod", -1)) < 0 else "주간"
@@ -827,12 +850,19 @@ func draw_title() -> void:
 		P.text(self, Vector2(rr.get_center().x, rr.position.y + 4), "이어하기", 24, P.CREAM, 1)
 		P.text_plain(self, Vector2(rr.get_center().x, rr.position.y + 34), "%s · 제%d진%s" % [rname, int(run_peek.wave), " · 무한" if run_peek.get("endless", false) else ""], 20, P.GOLD, 1)
 	var found_n: int = game.save.found.size()
-	label_button(Rect2(277, 610, 170, 48), "멀티 · 2인", "jade", "multi", null, "친구와 함께 (M)\n두 사람이 나란히 붙은 진영을 함께 지킵니다", true, 20)
+	label_button(Rect2(277, 610, 170, 48), "멀티 · 2인" if multi_peek.is_empty() else "멀티 · 하던 판", "jade" if multi_peek.is_empty() else "gold", "multi", null, "친구와 함께 (M)\n두 사람이 나란히 붙은 진영을 함께 지킵니다", true, 20)
 	label_button(Rect2(462, 610, 170, 48), "도감 %d/%d" % [found_n, R.DATA.size()], "lacquer", "title_page", "book", "장수와 조합법 (B)", true, 20)
 	label_button(Rect2(647, 610, 170, 48), "도움말", "lacquer", "title_page", "help", "규칙과 조작 (H)", true, 20)
 	label_button(Rect2(832, 610, 170, 48), "음악 " + ("켜짐" if game.save.get("music", true) else "꺼짐"), "lacquer", "music", null, "배경 음악 켜고 끄기", true, 20)
 	P.text_plain(self, Vector2(640, 680), "판 %d회  ·  누적 처치 %s  ·  ← → 난이도  ·  Enter 출진" % [int(game.save.games), fmt_num(float(game.save.kills))], 20, DIM, 1)
 	P.text(self, Vector2(640, 740), D.TIPS[tip_index], 20, Color("e8dcc0"), 1)
+
+func peek_runs() -> void:
+	"""이어할 수 있는 판이 있는지 1초마다 본다"""
+	if clock - run_peek_t > 1.0:
+		run_peek_t = clock
+		run_peek = game.run_info()
+		multi_peek = game.multi_info()
 
 func draw_multi() -> void:
 	var net = game.net
@@ -857,13 +887,16 @@ func draw_multi() -> void:
 				if i < join_code.length():
 					P.text(self, Vector2(cr.get_center().x, cr.position.y + 8), join_code[i], 36, P.CREAM, 1)
 			label_button(Rect2(jr.position.x, jr.end.y + 12, jr.size.x, 52), "참가하기 (Enter)", "jade", "mp_join", null, "코드 4자리를 키보드로 입력하세요", join_code.length() == 4, 24)
+			peek_runs()
+			if not multi_peek.is_empty():
+				label_button(Rect2(c.position.x + 40, jr.end.y + 12, 300, 52), "하던 판으로 돌아가기", "gold", "mp_resume", null, "방 %s · 제%d진\n상대가 아직 하고 있으면 놓친 만큼 빠르게 따라잡습니다" % [multi_peek.room, int(multi_peek.r_wave)], true, 24)
 			if net.error != "":
 				P.text(self, Vector2(640, c.position.y + 290), net.error, 24, RED, 1)
 				if net.server_url() == "":
 					P.text_plain(self, Vector2(640, c.position.y + 326), "중계 서버를 배포한 뒤 web/index.html의 TK_SERVER에 주소를 넣어 주세요", 20, DIM, 1)
 			P.text_plain(self, Vector2(640, c.end.y - 24), "친구가 보낸 링크로 들어오면 코드가 자동으로 들어갑니다", 20, DIM, 1)
-		"connecting":
-			P.text(self, Vector2(640, c.position.y + 150), "연결 중" + ".".repeat(int(clock * 3) % 4), 36, P.CREAM, 1)
+		"connecting", "back":
+			P.text(self, Vector2(640, c.position.y + 150), ("하던 판으로 돌아가는 중" if net.state == "back" else "연결 중") + ".".repeat(int(clock * 3) % 4), 36, P.CREAM, 1)
 			label_button(Rect2(540, c.position.y + 240, 200, 52), "취소", "dark", "mp_leave", null, "", true, 24)
 		"lobby", "game":
 			P.text_plain(self, Vector2(c.position.x, c.position.y), "방 코드", 20, DIM)
@@ -969,8 +1002,22 @@ func draw_play() -> void:
 	elif window != "":
 		draw_window()
 	draw_banner()
-	if game.paused and window != "boon":
+	if rejoining():
+		draw_rejoin()
+	elif game.paused and window != "boon":
 		draw_pause()
+
+func draw_rejoin() -> void:
+	buttons.clear()
+	hover_tip = ""
+	dim_screen(0.6)
+	var r := Rect2(390, 260, 500, 250)
+	P.panel(self, r, "lacquer")
+	var back: bool = game.net.state == "back"
+	P.text(self, Vector2(640, r.position.y + 28), ("다시 연결하는 중" if back else "따라잡는 중") + ".".repeat(int(clock * 3) % 4), 36, P.GOLD, 1)
+	P.text_plain(self, Vector2(640, r.position.y + 92), "자리는 그대로 남아 있습니다. 잠시만 기다려 주세요" if back else "놓친 %d초를 빠르게 돌리고 있습니다" % ceili(game.turn_queue.size() / 10.0), 20, P.CREAM, 1)
+	if back:
+		label_button(Rect2(520, r.end.y - 84, 240, 52), "타이틀로 (Esc)", "dark", "title", null, "", true, 24)
 
 func draw_danger() -> void:
 	var cap: int = game.enemy_cap()
