@@ -198,6 +198,8 @@ func shade(alpha := 0.45) -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), Color(0.02, 0.04, 0.12, alpha))
 
 func star_shape(c: Vector2, r: float, col: Color) -> void:
+	if r < 0.5:   # 튀어나오기 직전의 별은 점처럼 작아 도형을 만들 수 없다
+		return
 	var pts := PackedVector2Array()
 	for k in 10:
 		pts.append(c + Vector2.from_angle(-PI / 2 + k * TAU / 10) * (r if k % 2 == 0 else r * 0.45))

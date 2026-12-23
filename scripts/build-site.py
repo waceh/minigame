@@ -16,11 +16,10 @@ for folder in ('css', 'js', 'img'):
 for project in root.iterdir():
     if project.is_dir() and (project / 'project.godot').exists():
         shutil.copytree(project / 'web', output / project.name / 'web', dirs_exist_ok=True)
-        for license_file in (project / 'OFL.txt', project / 'fonts' / 'OFL.txt'):
-            if license_file.exists():
-                destination = output / license_file.relative_to(root)
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy2(license_file, destination)
+        for license_file in (*project.glob('OFL*.txt'), *project.glob('fonts/OFL*.txt')):
+            destination = output / license_file.relative_to(root)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(license_file, destination)
 (output / '.nojekyll').touch()
 
 missing = []
