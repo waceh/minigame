@@ -82,6 +82,7 @@ var shots: Array = []
 var next_uid := 1
 var upgrades := [0, 0, 0, 0]
 var kills := 0
+var kills_saved := 0       # 이 판의 처치 수 가운데 누적 기록에 이미 더한 수
 var elapsed := 0.0
 var merges := 0
 var summons := 0
@@ -117,6 +118,7 @@ var turn_queue: Array = []
 var turn_steps := 0
 var step_budget := 0.0
 var last_turn := -1
+var next_turn := 0         # 서버에서 받을 차례인 턴 번호
 var desynced := false
 
 # 선택과 명령
@@ -184,7 +186,7 @@ func load_save() -> void:
 
 # ───────────── 이어하기 · 무한 진격 · 주간 도전 ─────────────
 const RUN_KEYS := ["diff", "wave", "wave_time", "spawn_left", "spawn_cd", "boss_time", "boss_uid", "boss_uids", "enemies",
-	"next_uid", "elapsed", "found_this_run", "endless", "week_mod", "week_id", "speed"]
+	"next_uid", "elapsed", "found_this_run", "endless", "week_mod", "week_id", "speed", "locked", "kills_saved"]
 
 static func current_week() -> int:
 	return int(Time.get_unix_time_from_system() / 604800.0)
@@ -226,9 +228,10 @@ func resume_run(d: Dictionary = {}) -> bool:
 		d = run_info()
 	if d.is_empty():
 		return false
-	new_game(int(d.diff))
+	new_game(int(d.diff), [], 0, false, true)
 	for k in RUN_KEYS:
-		set(k, d[k])
+		if d.has(k):   # 예전 버전에서 저장한 판에는 없는 항목이 있다
+			set(k, d[k])
 	for k in SEAT_KEYS:
 		if d.has("s_" + k):
 			set(k, d["s_" + k])
@@ -279,8 +282,8 @@ func discover(id: int) -> bool:
 	return true
 
 # ───────────── 판 시작/끝 ─────────────
-func new_game(difficulty: int = 1, seat_list: Array = [], me_seat: int = 0, weekly: bool = false) -> void:
-	"""seat_list가 비면 혼자 하기. 멀티면 [{seat, name}, ...]"""
+func new_game(difficulty: int = 1, seat_list: Array = [], me_seat: int = 0, weekly: bool = false, resuming: bool = false) -> void:
+	"""seat_list가 비면 혼자 하기. 멀티면 [{seat, name}, ...]. resuming이면 이어하기라 새 판으로 세지 않는다"""
 	diff = clampi(difficulty, 0, 2)
 	endless = false
 	week_mod = -1
@@ -313,6 +316,7 @@ func new_game(difficulty: int = 1, seat_list: Array = [], me_seat: int = 0, week
 	turn_steps = 0
 	step_budget = 0.0
 	last_turn = -1
+	next_turn = 0
 	desynced = false
 	zoom = true
 	view_q = local_seat
@@ -337,9 +341,11 @@ func new_game(difficulty: int = 1, seat_list: Array = [], me_seat: int = 0, week
 	shots.clear()
 	selection.clear()
 	selected = -1
+	locked = {}
 	pending_order = ""
 	upgrades = [0, 0, 0, 0]
 	kills = 0
+	kills_saved = 0
 	elapsed = 0
 	merges = 0
 	summons = 0
@@ -358,13 +364,14 @@ func new_game(difficulty: int = 1, seat_list: Array = [], me_seat: int = 0, week
 		hud.on_new_game()
 	if sfx:
 		sfx.music("battle")
-	save.games = int(save.games) + 1
-	write_save()
+	if not resuming:
+		save.games = int(save.games) + 1
+		write_save()
 	if week_mod == 2:
 		# 영웅의 주: 희귀 둘을 데리고 시작
 		for i in range(2):
 			gift_unit(R.SUMMON_POOLS[2][rng.randi_range(0, R.SUMMON_POOLS[2].size() - 1)])
-	if not multi:
+	if not multi and not resuming:
 		save_run()
 
 func end_game(won: bool, reason: String = "") -> void:
@@ -389,7 +396,9 @@ func end_game(won: bool, reason: String = "") -> void:
 	if won:
 		var clears: Array = save.clears
 		clears[diff] = int(clears[diff]) + 1
-	save.kills = int(save.kills) + kills
+	# 무한 진격은 같은 판이 두 번 끝난다: 아직 기록하지 않은 만큼만 더한다
+	save.kills = int(save.kills) + kills - kills_saved
+	kills_saved = kills
 	write_save()
 	var top := units.duplicate()
 	top.sort_custom(func(a, b): return a.dmg > b.dmg)
@@ -2639,6 +2648,14 @@ func start_multi(seed: int, difficulty: int, seat_list: Array, me_seat: int) -> 
 		issue(["auto_store", true])
 
 func on_turn(n: int, cmds: Array) -> void:
+	if not multi or state != "play":
+		return
+	if n != next_turn:
+		# 턴이 빠지면 상대와 다른 판이 된다: 어긋난 채로 이어 가지 않고 멈춘다
+		on_net_closed("서버 신호를 놓쳐 상대와 판이 어긋났습니다. 방을 다시 만들어 주세요.")
+		net.leave()
+		return
+	next_turn += 1
 	turn_queue.append([n, cmds])
 
 func run_turns(dt: float) -> void:

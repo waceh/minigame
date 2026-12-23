@@ -181,5 +181,22 @@ func run() -> void:
 	a.hud.queue_redraw()
 	await process_frame
 	await process_frame
+	# 턴이 빠지면 어긋난 채로 이어 가지 않고 판을 멈춘다
+	var two := [{"seat": 0, "name": "가"}, {"seat": 1, "name": "나"}]
+	var c = make(two, 0)
+	c.on_turn(0, [])
+	c.on_turn(1, [])
+	ok(c.state == "play" and c.turn_queue.size() == 2, "차례대로 온 턴은 받는다")
+	c.net.state = "game"
+	c.on_turn(5, [])
+	ok(c.state == "result" and c.result.get("net", false) and c.turn_queue.size() == 2, "빠진 턴이 있으면 멈추고 알린다")
+	ok(c.net.state == "idle", "방에서도 나온다")
+	# 다시 시작하면 0턴부터 받고, 옛 판의 잠금은 넘어오지 않는다 (장수 번호를 1부터 다시 매긴다)
+	c.locked[1] = true
+	c.start_multi(7, 1, two, 0)
+	ok(c.locked.is_empty(), "새 멀티 판에는 잠금이 없다")
+	c.on_turn(0, [])
+	ok(c.state == "play" and c.turn_queue.size() == 1, "새 판은 0턴부터 받는다")
+	c.free()
 	print("%d checks, %d failures" % [checks, failures])
 	quit(1 if failures > 0 else 0)

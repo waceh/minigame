@@ -532,6 +532,8 @@ func test_run_modes() -> void:
 	game.units[2].awk = true
 	var e: Dictionary = game.spawn_enemy("grunt", 0)
 	e.trait = "healer"
+	var kept: int = game.units[0].uid
+	game.locked[kept] = true
 	game.save_run()
 	var info: Dictionary = game.run_info()
 	ok(int(info.get("wave", 0)) == 11, "판을 저장한다")
@@ -540,7 +542,16 @@ func test_run_modes() -> void:
 		draws.append(game.rng.randi())
 	fresh()
 	game.run_path = "user://tk_run_test.dat"
+	ok(game.locked.is_empty(), "새 판에는 잠금이 없다")
+	var games0 := int(game.save.games)
 	ok(game.resume_run(), "이어하기")
+	ok(int(game.save.games) == games0, "이어하기는 판 수를 늘리지 않는다")
+	ok(game.locked.size() == 1 and game.locked.has(kept), "잠금이 그대로")
+	var old: Dictionary = game.run_info()
+	old.erase("locked")
+	old.erase("kills_saved")
+	ok(game.resume_run(old) and game.wave == 11 and game.locked.is_empty(), "예전 버전에서 저장한 판도 열린다")
+	ok(game.resume_run(info), "다시 이어하기")
 	ok(game.wave == 11 and game.gold == 777 and game.jade == 9 and game.units.size() == 3 and game.bench.size() == 1, "진·금화·보옥·부대·병영이 그대로")
 	ok(game.boon("spear") == 2 and game.upgrades == [3, 2, 1, 0] and game.units[2].awk, "강화·훈련·각성이 그대로")
 	ok(game.enemies.size() == 1 and game.enemies[0].trait == "healer" and game.enemy_by_uid(game.enemies[0].uid) == game.enemies[0], "적도 그대로")
@@ -553,6 +564,21 @@ func test_run_modes() -> void:
 	game.paused = false
 	game.end_game(false, "test")
 	ok(game.run_info().is_empty(), "판이 끝나면 이어하기는 지운다")
+	# 누적 처치 수: 무한 진격으로 두 번 끝나도(중간에 이어하기를 해도) 한 번만 센다
+	fresh()
+	game.run_path = "user://tk_run_test.dat"
+	var total0 := int(game.save.kills)
+	game.wave = game.WAVES
+	game.kills = 1000
+	game.end_game(true)
+	ok(int(game.save.kills) == total0 + 1000, "이기면 처치 수를 더한다")
+	ok(game.continue_endless(), "무한 진격으로 이어 간다")
+	game.save_run()
+	ok(game.resume_run(), "무한 진격 이어하기")
+	game.paused = false
+	game.kills = 1100
+	game.end_game(false, "test")
+	ok(int(game.save.kills) == total0 + 1100, "무한 진격 뒤에는 늘어난 만큼만 더한다")
 	# 무한 진격
 	fresh()
 	game.wave = 30
