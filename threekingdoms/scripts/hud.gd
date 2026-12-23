@@ -635,8 +635,11 @@ func _process(dt: float) -> void:
 		var code: String = game.net.url_room()
 		# 멀티 도중 새로고침했으면 하던 자리로 바로 돌아간다
 		var back: Dictionary = game.multi_info()
+		var ticket: String = game.net.lobby_ticket()
 		if not back.is_empty() and (String(back.room) == code or game.tab_seat() == int(back.seat)):
 			activate("mp_resume", null, true)
+		elif ticket != "" and (code == "" or ticket.begins_with(code + "|")) and game.net.resume_lobby(ticket):
+			title_page = "multi"   # 대기실에서 새로고침됐다
 		elif code.length() == 4:
 			join_code = code
 			title_page = "multi"
@@ -896,7 +899,7 @@ func draw_multi() -> void:
 					P.text_plain(self, Vector2(640, c.position.y + 326), "중계 서버를 배포한 뒤 web/index.html의 TK_SERVER에 주소를 넣어 주세요", 20, DIM, 1)
 			P.text_plain(self, Vector2(640, c.end.y - 24), "친구가 보낸 링크로 들어오면 코드가 자동으로 들어갑니다", 20, DIM, 1)
 		"connecting", "back":
-			P.text(self, Vector2(640, c.position.y + 150), ("하던 판으로 돌아가는 중" if net.state == "back" else "연결 중") + ".".repeat(int(clock * 3) % 4), 36, P.CREAM, 1)
+			P.text(self, Vector2(640, c.position.y + 150), ("연결 중" if net.state != "back" else ("방으로 돌아가는 중" if net.in_lobby() else "하던 판으로 돌아가는 중")) + ".".repeat(int(clock * 3) % 4), 36, P.CREAM, 1)
 			label_button(Rect2(540, c.position.y + 240, 200, 52), "취소", "dark", "mp_leave", null, "", true, 24)
 		"lobby", "game":
 			P.text_plain(self, Vector2(c.position.x, c.position.y), "방 코드", 20, DIM)
@@ -924,16 +927,19 @@ func draw_multi() -> void:
 					tag = "방장"
 				if mine:
 					tag += (" · " if tag != "" else "") + "나"
+				if bool(who.get("away", false)):
+					tag = "연결 끊김 · 기다리는 중"
 				P.text_plain(self, sr.position + Vector2(108, 72), tag, 20, P.GOLD)
 			# 난이도
 			var host: bool = net.is_host()
+			var away: bool = net.anyone_away()
 			P.text_plain(self, Vector2(c.position.x, c.position.y + 334), "난이도", 20, DIM)
 			for i in range(3):
 				var dr := Rect2(c.position.x + 76 + i * 128, c.position.y + 324, 120, 44)
 				var on: bool = i == net.diff
 				button_box(dr, "gold" if on else "dark", "mp_diff", i, "방장만 바꿀 수 있습니다 (%d)" % (i + 1), host)
 				P.text(self, Vector2(dr.get_center().x, dr.position.y + 9), D.DIFFS[i].name, 20, Color("3a1a08") if on else P.CREAM, 1, Color(0, 0, 0, 0) if on else P.INK)
-			label_button(Rect2(c.end.x - 220, c.position.y + 316, 220, 60), "출진 (Enter)" if host else "방장 대기 중", "gold" if host else "gray", "mp_start", null, "모두 모이면 시작하세요", host, 24)
+			label_button(Rect2(c.end.x - 220, c.position.y + 316, 220, 60), ("친구 기다리는 중" if away else "출진 (Enter)") if host else "방장 대기 중", "gold" if host and not away else "gray", "mp_start", null, "연결이 끊긴 친구가 돌아오면 시작할 수 있습니다\n자리는 5분 동안 남아 있습니다" if away else "모두 모이면 시작하세요", host and not away, 24)
 			if net.error != "":
 				P.text(self, Vector2(640, c.end.y - 30), net.error, 20, RED, 1)
 	label_button(Rect2(540, r.end.y - 70, 200, 50), "돌아가기", "lacquer", "mp_back", null, "Esc", true, 24)

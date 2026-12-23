@@ -4,14 +4,18 @@
 export const MAX_PLAYERS = 2
 export const TURN_MS = 100
 export const GRACE_MS = 60000   // 모두 끊겼을 때 방을 남겨 두는 시간
+export const HOLD_MS = 300000    // 대기실에서 끊긴 사람의 자리를 남겨 두는 시간 (초대 링크를 보내러 간 사이)
+export const SILENT_MS = 12000   // 대기실에서 이만큼 신호(2초마다 ping)가 없으면 자리를 비운 것으로 본다
 const BATCH_TURNS = 300         // 놓친 턴을 한 번에 보내는 양 (브라우저 수신 버퍼보다 작게)
 const BATCH_CHARS = 16000
 const NO_CMDS = []
 
 export class Room {
-  constructor(code, onEmpty) {
+  // onIdle(대기실 정보): 시작 전 방에 아무도 이어져 있지 않을 때. 서버가 메모리를 비워도 되살릴 수 있게 적어 둔다
+  constructor(code, onEmpty, onIdle) {
     this.code = code
     this.onEmpty = onEmpty
+    this.onIdle = onIdle
     this.players = []        // {seat, name, token, send, close, conn, alive}
     this.started = false
     this.game = 0            // 이 방에서 몇 번째 판인지
@@ -21,12 +25,15 @@ export class Room {
     this.pending = []        // [seat, cmd]
     this.timer = null
     this.grace = null
+    this.watcher = null
     this.hashes = new Map()  // turn -> {seat: hash}
     this.diff = 1
   }
 
   info() {
-    return this.players.filter(p => p.alive).map(p => ({ seat: p.seat, name: p.name, host: p.seat === this.host() }))
+    // 대기실에서는 끊긴 사람도 자리를 지킨다 (away)
+    return this.players.filter(p => p.alive || !this.started)
+      .map(p => ({ seat: p.seat, name: p.name, host: p.seat === this.host(), away: !p.alive }))
   }
 
   host() {
@@ -47,13 +54,13 @@ export class Room {
   join(name, send, close, back) {
     if (back?.token) return this.rejoin(send, close, back)
     if (this.started) return { error: '이미 시작한 방입니다' }
-    const used = new Set(this.players.filter(p => p.alive).map(p => p.seat))
+    const used = new Set(this.players.map(p => p.seat))
     if (used.size >= MAX_PLAYERS) return { error: '방이 가득 찼습니다 (2명)' }
     let seat = 0
     while (used.has(seat)) seat++
-    this.players = this.players.filter(p => p.alive)
     const p = { seat, name: String(name || `장수${seat + 1}`).slice(0, 8), token: makeToken(), send, close, conn: 1, alive: true }
     this.players.push(p)
+    this.watch(p)
     send(JSON.stringify({ t: 'joined', room: this.code, seat, token: p.token }))
     this.lobby()
     return { player: p, conn: p.conn }
@@ -61,7 +68,7 @@ export class Room {
 
   rejoin(send, close, { token, game, from }) {
     const p = this.players.find(q => q.token === token)
-    if (!this.started || !p) return { error: '돌아갈 자리가 없습니다. 판이 끝났거나 새로 시작했습니다' }
+    if (!p) return { error: '돌아갈 자리가 없습니다. 판이 끝났거나 새로 시작했습니다' }
     // 끊긴 줄 모르던 옛 연결이 남아 있으면 새 연결로 바꾼다
     const old = p.alive ? { send: p.send, close: p.close } : null
     p.send = send
@@ -73,8 +80,15 @@ export class Room {
       old.send(JSON.stringify({ t: 'replaced' }))
       old.close?.()
     }
+    clearTimeout(p.hold)
     clearTimeout(this.grace)
     this.grace = null
+    if (!this.started) {
+      this.watch(p)
+      send(JSON.stringify({ t: 'joined', room: this.code, seat: p.seat, token, back: true, lobby: true }))
+      this.lobby()
+      return { player: p, conn: p.conn }
+    }
     send(JSON.stringify({ t: 'joined', room: this.code, seat: p.seat, token, back: true }))
     from = Number(from)
     if (Number(game) !== this.game || !Number.isInteger(from) || from < 0 || from > this.turn) {
@@ -108,7 +122,7 @@ export class Room {
     flush()
   }
 
-  // 연결이 끊겼다. 판이 진행 중이면 자리를 남겨 둔다
+  // 연결이 끊겼다. 자리는 남겨 둔다
   leave(p, conn = p.conn) {
     if (!p.alive || conn !== p.conn) return
     p.alive = false
@@ -120,8 +134,53 @@ export class Room {
         this.grace = setTimeout(() => this.end(), GRACE_MS)
       }
     } else {
+      this.hold(p, Date.now() + HOLD_MS)
       this.lobby()
-      if (!this.players.some(q => q.alive)) this.end()
+      this.checkIdle()
+    }
+  }
+
+  hold(p, until) {
+    p.until = until
+    p.hold = setTimeout(() => {
+      this.players = this.players.filter(q => q !== p)
+      this.lobby()
+      if (!this.players.length) this.end()
+    }, Math.max(0, until - Date.now()))
+  }
+
+  // 폰이 화면을 멈추거나 페이지를 떠나도 연결은 한동안 살아 있는 것처럼 보인다: 신호가 끊기면 직접 끊는다
+  watch(p) {
+    p.seen = Date.now()
+    if (this.watcher) return
+    this.watcher = setInterval(() => {
+      for (const q of this.players) {
+        if (!q.alive || Date.now() - q.seen <= SILENT_MS) continue
+        const close = q.close
+        this.leave(q)
+        close?.()
+      }
+      if (!this.players.some(q => q.alive)) this.unwatch()
+    }, 3000)
+  }
+
+  unwatch() {
+    clearInterval(this.watcher)
+    this.watcher = null
+  }
+
+  checkIdle() {
+    if (this.players.some(q => q.alive)) return
+    this.onIdle?.({ diff: this.diff, players: this.players.map(({ seat, name, token, until }) => ({ seat, name, token, until })) })
+  }
+
+  // onIdle로 적어 둔 대기실을 되살린다
+  restore({ diff, players }) {
+    this.diff = diff
+    for (const d of players) {
+      const p = { ...d, send() {}, close: null, conn: 1, alive: false }
+      this.players.push(p)
+      this.hold(p, d.until)
     }
   }
 
@@ -137,19 +196,23 @@ export class Room {
     if (this.players.some(q => q.alive)) return
     this.stop()
     clearTimeout(this.grace)
-    if (this.players.length) this.grace = setTimeout(() => this.end(), GRACE_MS)
-    else this.end()
+    if (!this.players.length) this.end()
+    else if (this.started) this.grace = setTimeout(() => this.end(), GRACE_MS)
+    else this.checkIdle()
   }
 
   end() {
     this.stop()
+    this.unwatch()
     clearTimeout(this.grace)
+    for (const p of this.players) clearTimeout(p.hold)
     this.players = []
     this.onEmpty?.()
   }
 
   message(p, raw, conn = p.conn) {
     if (!p.alive || conn !== p.conn) return
+    p.seen = Date.now()
     let m
     try { m = JSON.parse(raw) } catch { return }
     if (!m || typeof m !== 'object') return
@@ -179,8 +242,11 @@ export class Room {
   }
 
   start() {
+    // 대기실에서 자리를 비운 사람이 있으면 두고 출발하지 않는다
+    if (!this.started && this.players.some(p => !p.alive)) return
     // 방장이 결과 화면에서 다시 시작할 수도 있다
     this.stop()
+    this.unwatch()
     this.pending = []
     this.hashes.clear()
     this.started = true

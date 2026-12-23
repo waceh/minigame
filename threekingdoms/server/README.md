@@ -1,6 +1,6 @@
 # 삼국지 멀티 중계 서버
 
-게임 규칙은 모두 브라우저에 있습니다. 이 서버는 방을 만들고, 0.1초마다 그동안 받은 명령을 한 "턴"으로 묶어 방 안의 모두에게 똑같이 보낼 뿐입니다(락스텝 중계). 방은 메모리에만 있고 저장하는 것은 없습니다. 끊긴 사람이 돌아와 따라잡을 수 있게 그 판의 모든 턴을 방이 살아 있는 동안 기억합니다. 서버를 다시 배포하면 진행 중인 방은 사라집니다.
+게임 규칙은 모두 브라우저에 있습니다. 이 서버는 방을 만들고, 0.1초마다 그동안 받은 명령을 한 "턴"으로 묶어 방 안의 모두에게 똑같이 보낼 뿐입니다(락스텝 중계). 방은 메모리에만 있고 저장하지 않습니다. 다만 Cloudflare 판은 시작 전 대기실에 아무도 이어져 있지 않으면 자리 정보(이름, 표)를 최대 5분 동안 저장소에 적어 둡니다. 끊긴 사람이 돌아와 따라잡을 수 있게 그 판의 모든 턴을 방이 살아 있는 동안 기억합니다. 서버를 다시 배포하면 진행 중인 방은 사라집니다.
 
 | 파일 | 내용 |
 | --- | --- |
@@ -35,5 +35,5 @@ http://127.0.0.1:8000/threekingdoms.html 을 브라우저 탭 두 개로 열고,
 | --- | --- |
 | 접속 | `/?create=1&name=이름` 또는 `/?join=ABCD&name=이름` |
 | 재접속 | `/?join=ABCD&token=표&game=판 번호&from=받을 차례인 턴` |
-| 서버→ | `joined {room, seat, token, back}`, `lobby {players, diff}`, `start {seed, diff, seats, game}`, `turn {n, c: [[seat, 명령], ...]}`, `turns {n, to, c: [턴, ...]}` (놓친 턴 묶음), `left`, `replaced` (다른 창이 이 자리를 이어받음), `desync {n}`, `error {msg}` |
+| 서버→ | `joined {room, seat, token, back, lobby}`, `lobby {players, diff}`, `start {seed, diff, seats, game}`, `turn {n, c: [[seat, 명령], ...]}`, `turns {n, to, c: [턴, ...]}` (놓친 턴 묶음), `left`, `replaced` (다른 창이 이 자리를 이어받음), `desync {n}`, `error {msg}` |
 | →서버 | `diff {diff}`, `start` (방장), `cmd {c: 명령}`, `hash {n, h}` (50턴마다 상태 요약, 다르면 `desync`), `leave` (방 나가기), `ping` |

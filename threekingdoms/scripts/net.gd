@@ -105,9 +105,11 @@ func _drop() -> void:
 
 func leave() -> void:
 	"""방에서 나온다. 이어져 있을 때 나오면 자리를 비우고, 끊긴 상태였다면 나중에 돌아갈 수 있게 둔다"""
-	if state == "game" and ws and ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
+	if state in ["game", "lobby"] and ws and ws.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		send({"t": "leave"})
-		game.clear_multi()
+		if state == "game":
+			game.clear_multi()
+	lobby_ticket("")
 	_drop()
 	state = "idle"
 	room = ""
@@ -137,12 +139,42 @@ func resume(info: Dictionary) -> void:
 	game_no = int(info.game)
 	go_back()
 
+func in_lobby() -> bool:
+	"""아직 시작하지 않은 방인지 (끊겨서 돌아가는 중에도)"""
+	return game_no == 0 and saved.is_empty()
+
+func lobby_ticket(v = null) -> String:
+	"""대기실 표 '코드|자리|token': 초대 링크를 보내러 간 사이 폰이 탭을 새로 불러와도 돌아온다 (탭마다 따로)"""
+	if not OS.has_feature("web") or not game.persist:
+		return ""
+	if v != null:
+		JavaScriptBridge.eval("try{sessionStorage.setItem('tk.lobby',%s)}catch(e){}" % JSON.stringify(v), true)
+		return v
+	var got = JavaScriptBridge.eval("(function(){try{return sessionStorage.getItem('tk.lobby')||''}catch(e){return ''}})()", true)
+	return String(got) if got != null else ""
+
+func resume_lobby(ticket: String) -> bool:
+	var p := ticket.split("|")
+	if p.size() != 3 or server_url() == "":
+		return false
+	leave()
+	error = ""
+	room = p[0]
+	seat = int(p[1])
+	token = p[2]
+	game_no = 0
+	go_back()
+	return true
+
 func _back_process(dt: float) -> void:
 	_back_t += minf(dt, 0.5)   # 화면을 안 보는 동안은 세지 않는다
 	_retry_t -= minf(dt, 0.5)
 	if ws and ws.get_ready_state() == WebSocketPeer.STATE_CLOSED:
 		ws = null
-	if _refused:
+	if _refused and in_lobby():
+		# 남겨 둔 자리가 없어졌다: 방이 아직 있으면 새로 들어간다
+		join_room(room)
+	elif _refused:
 		_give_up(error)
 		game.clear_multi()
 	elif _back_t > BACK_LIMIT:
@@ -151,12 +183,13 @@ func _back_process(dt: float) -> void:
 		_drop()
 		_tries += 1
 		_retry_t = CONNECT_LIMIT
-		_connect("join=%s&token=%s&game=%d&from=%d" % [room, token, game_no, int(saved.turn) if not saved.is_empty() else game.next_turn])
+		_connect("join=%s&token=%s&game=%d&from=%d" % [room, token, game_no, int(saved.turn) if not saved.is_empty() else (0 if in_lobby() else game.next_turn)])
 	elif ws == null:
 		_retry_t = minf(_retry_t, minf(_tries, 3.0))
 
 func _give_up(msg: String) -> void:
 	_drop()
+	lobby_ticket("")
 	state = "closed"
 	error = msg
 	saved = {}
@@ -171,6 +204,9 @@ func is_host() -> bool:
 		if int(p.seat) == seat:
 			return bool(p.get("host", false))
 	return false
+
+func anyone_away() -> bool:
+	return players.any(func(p): return bool(p.get("away", false)))
 
 func set_diff(d: int) -> void:
 	send({"t": "diff", "diff": d})
@@ -197,7 +233,7 @@ func _process(dt: float) -> void:
 		var m = JSON.parse_string(ws.get_packet().get_string_from_utf8())
 		if m is Dictionary:
 			handle(m)
-	if state == "game" and token != "":
+	if state in ["game", "lobby"] and token != "":
 		if ws and (st == WebSocketPeer.STATE_CLOSED or _silent > SILENT_LIMIT):
 			go_back()
 		return
@@ -217,7 +253,10 @@ func handle(m: Dictionary) -> void:
 			seat = int(m.seat)
 			token = String(m.get("token", ""))
 			_silent = 0.0
-			if m.get("back", false):
+			if m.get("back", false) and m.get("lobby", false):
+				state = "lobby"
+				error = ""
+			elif m.get("back", false):
 				state = "game"
 				error = ""
 				if not saved.is_empty():
@@ -225,12 +264,16 @@ func handle(m: Dictionary) -> void:
 					saved = {}
 			else:
 				state = "lobby"
+				game_no = 0
+				if token != "":
+					lobby_ticket("%s|%d|%s" % [room, seat, token])
 		"lobby":
 			players = m.players
 			diff = int(m.get("diff", 1))
 		"start":
 			state = "game"
 			game_no = int(m.get("game", 0))
+			lobby_ticket("")
 			var list: Array = []
 			for d in m.seats:
 				list.append({"seat": int(d.seat), "name": String(d.name)})

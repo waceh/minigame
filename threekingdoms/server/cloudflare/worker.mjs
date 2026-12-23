@@ -22,6 +22,29 @@ export class RoomObject {
   constructor(state) {
     this.state = state
     this.room = null
+    this.stored = null
+    // 아무도 없는 대기실은 메모리에서 지워질 수 있어 저장소에 적어 둔 것을 읽어 온다
+    state.blockConcurrencyWhile(async () => { this.stored = await state.storage.get('lobby') ?? null })
+  }
+
+  newRoom(code) {
+    return new Room(code, () => { this.room = null; this.forget() }, (lobby) => {
+      this.stored = lobby
+      this.state.storage.put('lobby', lobby)
+      this.state.storage.setAlarm(Math.max(...lobby.players.map(p => p.until)) + 1000)
+    })
+  }
+
+  forget() {
+    if (!this.stored) return
+    this.stored = null
+    this.state.storage.delete('lobby')
+    this.state.storage.deleteAlarm()
+  }
+
+  alarm() {
+    // 모두 돌아오지 않았다
+    this.forget()
   }
 
   async fetch(req) {
@@ -32,13 +55,20 @@ export class RoomObject {
     const [client, ws] = Object.values(pair)
     ws.accept()
     const send = (s) => { try { ws.send(s) } catch {} }
+    if (!this.room && this.stored) {
+      const lobby = { ...this.stored, players: this.stored.players.filter(p => p.until > Date.now()) }
+      if (lobby.players.length) {
+        this.room = this.newRoom(code)
+        this.room.restore(lobby)
+      } else this.forget()
+    }
     if (!this.room) {
       if (!create) {
         send(JSON.stringify({ t: 'error', msg: '방을 찾을 수 없습니다' }))
         setTimeout(() => ws.close(), 200)
         return new Response(null, { status: 101, webSocket: client })
       }
-      this.room = new Room(code, () => { this.room = null })
+      this.room = this.newRoom(code)
     } else if (create) {
       send(JSON.stringify({ t: 'error', msg: '방 코드가 겹쳤습니다. 다시 만들어 주세요' }))
       setTimeout(() => ws.close(), 200)
@@ -51,6 +81,7 @@ export class RoomObject {
       setTimeout(() => ws.close(), 200)
       return new Response(null, { status: 101, webSocket: client })
     }
+    this.forget()   // 다시 이어졌으니 적어 둔 것은 필요 없다
     ws.addEventListener('message', (e) => room.message(r.player, typeof e.data === 'string' ? e.data : '', r.conn))
     const gone = () => room.leave(r.player, r.conn)
     ws.addEventListener('close', gone)

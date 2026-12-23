@@ -1,6 +1,7 @@
 extends SceneTree
 # 실제 중계 서버로 두 게임을 붙여 보는 검사 (사람 대신 봇이 조작)
-# godot --headless --script tests/net_client.gd -- create|join 코드파일 결과파일 [drop|reload]
+# godot --headless --script tests/net_client.gd -- create|join 코드파일 결과파일 [drop|reload|lobby]
+# lobby: 대기실에서 친구를 기다리다 끊긴다 (방장 쪽에서 쓴다)
 # drop: 12초에 연결을 끊는다 / reload: 24초에 게임을 통째로 버리고 3초 뒤 새로 켜서 돌아간다
 const RUN_TIME := 40.0
 var game
@@ -46,18 +47,23 @@ func _process(dt: float) -> bool:
 			was_back = true
 		return false
 	var net = game.net
-	if role == "create" and net.state == "lobby" and not FileAccess.file_exists(code_file):
+	if role == "create" and net.state == "lobby" and event == "lobby" and not event_done:
+		event_done = true
+		net.ws.close()
+	if role == "create" and net.state == "lobby" and (event != "lobby" or backs > 0) and not FileAccess.file_exists(code_file):
 		var f := FileAccess.open(code_file, FileAccess.WRITE)
 		f.store_string(net.room)
 		f.close()
 	if role == "join" and net.state == "idle" and FileAccess.file_exists(code_file):
-		net.join_room(FileAccess.get_file_as_string(code_file))
+		var code := FileAccess.get_file_as_string(code_file)
+		if code.length() == 4:   # 다 써진 뒤에
+			net.join_room(code)
 	if role == "create" and net.state == "lobby" and net.players.size() >= 2 and not started:
 		started = true
 		net.start()
 	if net.state == "back":
 		was_back = true
-	elif net.state == "game" and was_back:
+	elif net.state in ["game", "lobby"] and was_back:
 		was_back = false
 		backs += 1
 	if event == "drop" and t > 12.0 and not event_done:

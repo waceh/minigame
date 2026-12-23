@@ -244,6 +244,7 @@ func run() -> void:
 	c.on_turn(0, [])
 	c.on_turn(1, [])
 	ok(c.next_turn == 2 and c.turn_queue.size() == 2, "이미 받은 턴은 버리고 이어 받는다")
+	c.net.game_no = 1
 	c.net._refused = true
 	c.net.error = "x"
 	c.net._back_process(0.1)
@@ -254,6 +255,15 @@ func run() -> void:
 	c.net.token = "t"
 	c.net.handle({"t": "replaced"})
 	ok(c.state == "result" and c.net.state == "closed", "다른 창이 이어받으면 다시 붙지 않는다")
+	c.net.token = ""
+	# 대기실에서 끊기면 자리로 돌아가고, 끊긴 친구가 있으면 알 수 있다
+	c.net.handle({"t": "joined", "room": "ABCD", "seat": 0, "token": "t"})
+	c.net.handle({"t": "lobby", "diff": 1, "players": [{"seat": 0, "name": "가", "host": true, "away": false}, {"seat": 1, "name": "나", "host": false, "away": true}]})
+	ok(c.net.state == "lobby" and c.net.in_lobby() and c.net.is_host() and c.net.anyone_away(), "자리를 비운 친구를 표시한다")
+	c.net.go_back()
+	ok(c.net.state == "back" and c.net.in_lobby(), "대기실에서 끊기면 다시 붙는다")
+	c.net.handle({"t": "joined", "room": "ABCD", "seat": 0, "token": "t", "back": true, "lobby": true})
+	ok(c.net.state == "lobby" and c.net.seat == 0, "대기실 제자리로 돌아온다")
 	c.net.token = ""
 	# 다시 시작하면 0턴부터 받고, 옛 판의 잠금은 넘어오지 않는다 (장수 번호를 1부터 다시 매긴다)
 	c.locked[1] = true
