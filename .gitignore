@@ -23,6 +23,9 @@ fighter/.godot/
 # Godot soccer editor cache
 soccer/.godot/
 
+# Godot Skyroad editor cache
+skyroad/.godot/
+
 # Godot Three Kingdoms editor cache
 threekingdoms/.godot/
 /temp/

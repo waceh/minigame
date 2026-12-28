@@ -112,13 +112,12 @@ Godot 4.5 프로젝트 원본은 `jumpking/`에, 웹 빌드는 `jumpking/web/`�
 
 **검증:** Godot 4.5에서 `godot --headless --path jumpking --script tests/mobile_controls_test.gd`로 충전 취소·일시정지·재개 후 점프를 검사할 수 있습니다. 다른 `jumpking/tests/*_test.gd`도 동일한 방법으로 실행합니다.
 
-### 5. 카드 맞추기 · 1:1 (Godot)
-친구와 방 코드 또는 초대 링크로 만나는 턴제 카드게임입니다. 각자 7장으로 시작해 무늬나 숫자를 맞추고 먼저 손패를 비우면 승리합니다. 재대전과 같은 탭에서의 재접속을 지원합니다.
+### 5. 카드 맞추기: 여섯 여관 순회 (Godot)
+여관마다 규칙이 다른 CPU 상대 6명에게 도전하는 1인용 턴제 카드게임입니다. 무늬나 숫자를 맞춰 먼저 손패를 비우면 이기며, 여관마다 3판 2선승으로 겨룹니다. 상대와 규칙을 고르는 자유 대전과 기록도 있습니다.
 
 - 화면: `cardduel.html`, Godot 프로젝트: `cardduel/`
-- 서버: `server/` — Cloudflare Workers + SQLite Durable Objects
-- 로컬 실행: `npm ci --prefix server` → `npm run dev --prefix server`, 정적 서버도 켠 뒤 `http://localhost:8000/cardduel.html`에 접속합니다.
-- 인터넷 대전은 Cloudflare 계정 로그인과 서버 배포 후 사용할 수 있습니다. 설정·배포·테스트는 [서버 안내](server/README.md)를 참고하세요.
+- 검증: `godot --headless --path cardduel --script tests/solo_test.gd`
+- 1:1 온라인 대전(`cardduel/online.tscn`)은 메뉴의 **친구와 온라인**에서 엽니다. 방 코드나 초대 링크로 만납니다. 서버 주소는 `js/cardduel/config.js`에 있으며, localhost에서는 로컬 서버(8787번 포트)를 씁니다. 서버는 `server/`(Cloudflare Workers + SQLite Durable Objects)에 있고, 스도쿠 온라인 기록도 이 서버를 씁니다. 설정·배포·테스트는 [서버 안내](server/README.md)를 참고하세요.
 
 ### 6. 스타 편대 (Godot)
 갤러그 스타일의 세로 우주 슈팅게임입니다. 적 편대가 급강하하며 공격하고, 4웨이브마다 보스가 등장합니다. 생명 3개로 도전하며 최고 점수를 기기에 저장합니다.
@@ -148,7 +147,7 @@ Godot 4.5 프로젝트 원본은 `jumpking/`에, 웹 빌드는 `jumpking/web/`�
 
 ### 8. 스카이로드 (Godot 3D)
 
-고전 우주 도로 게임에서 영감을 받은 3D 점프 러너입니다. 우주복을 입은 시바견이 작은 원반형 우주선을 타고 달리며, 결승선에서는 앞모습 세레머니를 보여줍니다. 좌우로 조종하고 속도를 조절하며 틈과 장애물을 넘으세요. 빛나는 발사 타일을 밟으면 초고속으로 높이 솟아 긴 공백을 건넌 뒤 착지합니다. 연료와 산소를 채우는 타일을 밟고 세 코스를 완주하면 됩니다.
+고전 우주 도로 게임에서 영감을 받은 3D 점프 러너입니다. 우주복을 입은 시바견이 작은 원반형 우주선을 타고 달리며, 결승선에서는 앞모습 세레머니를 보여줍니다. 좌우로 조종하고 속도를 조절하며 틈과 장애물을 넘으세요. 빛나는 발사 타일을 밟으면 초고속으로 높이 솟아 긴 공백을 건넌 뒤 착지합니다. 연료와 산소를 채우는 타일을 밟고 6개 코스를 완주하면 됩니다.
 
 - 실행: `skyroad.html`, Godot 4.5 원본: `skyroad/`
 - PC: 좌우 방향키/A·D 이동, 위아래 방향키/W·S 가속·감속, Space 점프, R 다시 시작, Esc 일시정지.

@@ -4,7 +4,7 @@ Godot 4.5 클라이언트와 Cloudflare Workers + SQLite-backed Durable Objects�
 
 ## 로컬 실행
 
-Node.js 22.18 이상이 필요합니다. 저장소 루트에서:
+Node.js 22.19 이상이 필요합니다. 저장소 루트에서:
 
 ```bash
 npm ci --prefix server
