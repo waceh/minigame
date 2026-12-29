@@ -1,7 +1,7 @@
 /* 수달의 달빛 낚시 — 화면, 입력, 도트 그리기 */
 (function () {
     'use strict';
-    const { FISH, BOSSES, UPGRADES } = window.OtterData;
+    const { FISH, BOSSES, UPGRADES, RULES } = window.OtterData;
     const Rules = window.OtterRules, Save = window.OtterSave, Sound = window.OtterAudio;
     const W = 180, H = 240, STEP = 1 / 60, WATER = 104;
     const $ = id => document.getElementById(id);
@@ -9,16 +9,17 @@
     const ALL = [...FISH, ...BOSSES];
 
     const img = {};
-    const ready = Promise.all(['bg', 'otter', 'fish', 'bosses'].map(name => new Promise((ok, fail) => {
+    const ready = Promise.all(['bg', 'otter', 'fish', 'bosses', 'weather'].map(name => new Promise((ok, fail) => {
         img[name] = new Image();
         img[name].onload = ok;
         img[name].onerror = fail;
-        img[name].src = `img/otterfish/${name}.png?v=1.0.0`;
+        img[name].src = `img/otterfish/${name}.png?v=1.1.0`;
     })));
 
     let save = Save.load(), run = null, paused = false, clock = 0, last = 0, acc = 0, tickAt = 0;
     const holds = new Set();
-    let drops = [];
+    let drops = [], pops = [], shake = 0, flash = 0;
+    const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     // ── 화면 크기: 정수 배율 ──
     function resize() {
@@ -48,8 +49,9 @@
               <li>찌가 톡톡거려도 참고, <b class="red">!</b> 가 뜨면 누르기</li>
               <li><b>꾹 눌러 감고</b>, 물고기가 버티면 손 떼기</li>
               <li>미끼를 다 쓰기 전에 <b>밤 목표 동전</b> 채우기</li>
+              <li><b>!</b> 직후 바로 채면 <b>완벽 챔질</b>, 연속으로 낚으면 동전 더!</li>
             </ol>
-            <p class="best">${save.bestNight ? `최고 ${save.bestScore} 동전 · ${save.bestNight}번째 밤` : '아직 기록이 없어요'}</p>
+            <p class="best">${save.bestNight ? `최고 ${save.bestScore} 동전 · ${save.bestNight}번째 밤${save.bestStreak > 1 ? ` · ${save.bestStreak}연속` : ''}` : '아직 기록이 없어요'}</p>
             <button type="button" class="pix primary" data-act="start">낚시 시작</button>
             <button type="button" class="pix" data-act="dex">물고기 도감 ${Object.keys(save.dex).length}/${ALL.length}</button>`);
     }
@@ -64,7 +66,9 @@
         const why = { early: '너무 일찍 챘어요. 물고기가 놀라 달아났어요.', late: '입질을 놓쳤어요.', snap: '줄이 뚝! 버틸 때는 손을 떼세요.', escape: '바늘이 빠져 달아났어요.' };
         const left = run.bait > 0 ? `남은 미끼 ${run.bait}개` : run.coins >= run.quota ? '목표 달성!' : '미끼가 모두 떨어졌어요';
         show(`<h2>${r.ok ? (r.fish.boss ? '대장을 낚았다!' : '낚았다!') : '놓쳤다…'}</h2>
-            ${r.ok ? `<p class="hero">${sprite(r.fish, 'big')}</p><p><b>${r.fish.name}</b><br>+${r.value} 동전</p>` : `<p>${why[r.reason]}</p>`}
+            ${r.ok ? `<p class="hero">${sprite(r.fish, 'big')}</p><p><b>${r.fish.name}</b><br>+${r.value} 동전</p>
+                ${r.bonus ? `<p class="bonus">${[r.perfect && '완벽 챔질', r.streak > 1 && `${r.streak}연속`].filter(Boolean).join(' · ')} +${r.bonus}</p>` : ''}
+                ${r.fish.gift ? `<p class="bonus">상자 속 미끼 +${r.fish.gift}</p>` : ''}` : `<p>${why[r.reason]}</p>`}
             <p class="best">${left}</p>
             <button type="button" class="pix primary" data-act="next">${run.bait > 0 ? '다음 던지기' : '밤 마치기'}</button>`);
     }
@@ -88,6 +92,7 @@
         run = Rules.createRun();
         run.prevBest = save.bestScore;
         holds.clear();
+        pops = [];
         hide();
         action.focus({ preventScroll: true });
         update();
@@ -104,13 +109,18 @@
             if (e.startsWith('got:')) {
                 const id = e.slice(4);
                 save.dex[id] = (save.dex[id] || 0) + 1;
+                save.bestStreak = Math.max(save.bestStreak, run.streak);
                 Save.record(save, run.score, run.night);
                 Save.store(save);
                 continue;
             }
             Sound.play(e);
             if (e === 'splash') splash(bobberX(), WATER, 14);
-            if (e === 'catch') { splash(64, WATER, 26); resultPanel(); }
+            if (e === 'perfect') { pop('완벽!', 92, 92, '#fff3a0'); flash = 0.18; shake = 0.2; }
+            if (e === 'hook') shake = Math.max(shake, 0.12);
+            if (e === 'surge') shake = 0.18;
+            if (e === 'snap') shake = 0.35;
+            if (e === 'catch') { splash(64, WATER, 26); shake = run.result.fish.boss ? 0.5 : 0.15; resultPanel(); }
             if (e === 'snap' || e === 'miss') resultPanel();
             if (e === 'clear') { Save.record(save, run.score, run.night + 1); Save.store(save); upgradePanel(); }
             if (e === 'over') {
@@ -138,7 +148,7 @@
         hud.hidden = !run;
         action.disabled = !run || paused || !['aim', 'wait', 'bite', 'reel'].includes(run.state);
         if (!run) { $('msg').textContent = 'PC: 스페이스/마우스 · 휴대폰: 터치'; action.textContent = '던지기'; return; }
-        $('night').textContent = `${run.night}번째 밤${Rules.isBossNight(run.night) ? ' · 대장' : ''}`;
+        $('night').textContent = `${run.night}번째 밤 · ${Rules.weatherOf(run).name}${Rules.isBossNight(run.night) ? ' · 대장' : ''}`;
         $('coins').textContent = `${run.coins}/${run.quota}`;
         $('coins').classList.toggle('done', run.coins >= run.quota);
         $('bait').textContent = `${run.bait}/${Rules.baitMax(run)}`;
@@ -146,7 +156,9 @@
         if (action.textContent !== label) action.textContent = label;
         action.classList.toggle('alert', run.state === 'bite');
         let msg = '';
-        if (run.state === 'aim') msg = Rules.isBossNight(run.night) && !run.bossDone ? '게이지 끝 쪽으로 멀리 던지면 대장이 와요' : '원하는 거리에서 누르세요';
+        const sky = Rules.weatherOf(run);
+        if (run.state === 'aim') msg = Rules.isBossNight(run.night) && !run.bossDone ? '게이지 끝 쪽으로 멀리 던지면 대장이 와요'
+            : sky.id !== 'clear' ? `${sky.name}: ${sky.desc}` : '원하는 거리에서 누르세요';
         else if (run.state === 'wait') msg = run.nibbleAge < 0.5 ? '톡… 아직 아니에요' : '조용히 기다려요';
         else if (run.state === 'bite') msg = '입질이다!';
         else if (run.state === 'reel') msg = run.surge ? '버틴다! 손을 떼요!' : run.warn ? '곧 버틸 것 같아요…' : run.tension > Rules.maxTension(run) * 0.75 ? '줄이 팽팽해요!' : run.tension < 8 ? '줄이 느슨해요, 감아요!' : '지금 감아요';
@@ -184,7 +196,52 @@
     const hookY = () => 122 + (run.castPower || 0) * 82;
     const OTTER = { idle0: 0, idle1: 1, cast: 2, reel0: 3, reel1: 4, happy0: 5, happy1: 6, sad: 7 };
 
+    function pop(text, x, y, color) { pops.push({ text, x, y, color, life: 0.9 }); }
+    // weather.png: 16x16 칸. 0~1 빗방울, 2~3 별똥별, 4~5 안개
+    const tile = (i, x, y, w = 16) => ctx.drawImage(img.weather, i * 16, 0, w, 16, Math.round(x), Math.round(y), w, 16);
+    function weatherLayer() {
+        if (!run) return;
+        const sky = run.weather;
+        if (sky === 'rain') {
+            ctx.fillStyle = 'rgba(20,24,60,.28)';
+            ctx.fillRect(0, 0, W, H);
+            for (let i = 0; i < 34; i++) {
+                const y = (clock * (170 + i % 5 * 12) + i * 47) % 130 - 16;
+                tile(i % 2, (i * 29 + 400 - y / 3) % 196 - 8, y);
+                if ((Math.floor(clock * 8) + i) % 5 === 0) rect((i * 41) % 176, 105 + i % 5 * 9, 4, 1, '#c8e6ff');
+            }
+        } else if (sky === 'meteor') {
+            for (let i = 0; i < 3; i++) {
+                const p = (clock * 0.55 + i * 0.37) % 1;
+                if (p < 0.6) tile(2 + Math.floor(clock * 10) % 2, 170 - i * 45 - p * 110, 2 + i * 14 + p * 60);
+            }
+        } else if (sky === 'fog') {
+            // 물속을 덮는 안개 띠
+            ctx.fillStyle = 'rgba(190,196,230,.16)';
+            ctx.fillRect(0, 84, W, H - 84);
+            for (let row = 0; row < 7; row++) {
+                const shift = (clock * (4 + row % 3 * 3) * (row % 2 ? 1 : -1) + row * 23) % 32;
+                for (let x = -32; x < W + 32; x += 16) tile(4 + ((x / 16 + row) & 1), x + shift, 88 + row * 22);
+            }
+        }
+    }
     function draw() {
+        ctx.save();
+        if (shake > 0 && !calm) ctx.translate(Math.round(Math.sin(clock * 90) * 2), Math.round(Math.cos(clock * 70)));
+        scene();
+        ctx.restore();
+        if (flash > 0 && !calm) { ctx.fillStyle = `rgba(255,250,210,${flash * 2.5})`; ctx.fillRect(0, 0, W, H); }
+        ctx.font = '11px Galmuri11, monospace';
+        ctx.textAlign = 'center';
+        for (const t of pops) {
+            const y = Math.round(t.y - (0.9 - t.life) * 20);
+            ctx.fillStyle = '#1d1526';
+            for (const [dx, dy] of [[-1, 0], [1, 0], [0, -1], [0, 1], [1, 2]]) ctx.fillText(t.text, t.x + dx, y + dy);
+            ctx.fillStyle = t.color;
+            ctx.fillText(t.text, t.x, y);
+        }
+    }
+    function scene() {
         const beat = Math.floor(clock * 2) % 2, fast = Math.floor(clock * 8) % 2;
         const state = run ? run.state : 'title';
         ctx.drawImage(img.bg, 0, 0);
@@ -229,11 +286,11 @@
             const hyy = hookY();
             rect(bx, hyy, 1, 4, '#dce6f2'); rect(bx - 2, hyy + 3, 2, 1, '#dce6f2'); rect(bx - 2, hyy + 1, 1, 2, '#dce6f2');
             rect(bx, hyy + 1, 2, 2, '#ff6a6a');
-            // 다가오는 물고기: 어둡게 다가와 바늘 앞에서 선명해진다
+            // 다가오는 물고기: 어둡게 다가와 바늘 앞에서 선명해진다. 안개 낀 밤에는 입질 때만 보인다
             const half = run.fish.boss ? 24 : 16;
             const k = state === 'bite' ? 1 : Math.min(1, run.t / run.arriveAt);
             const lunge = state === 'bite' ? 4 : run.nibbleAge < 0.25 ? 3 : 0;
-            drawFish(run.fish, Math.min(W - half - 1, bx + half - 3 - lunge) + (1 - k) * 90, hyy + 2 + Math.sin(clock * 3) * 2 * (1 - lunge / 4), fast, false, 0.25 + 0.45 * k * k);
+            if (state === 'bite' || !Rules.weatherOf(run).hide) drawFish(run.fish, Math.min(W - half - 1, bx + half - 3 - lunge) + (1 - k) * 90, hyy + 2 + Math.sin(clock * 3) * 2 * (1 - lunge / 4), fast, false, 0.25 + 0.45 * k * k);
             bobber(bx, WATER + dip);
             if (dip > 1) { rect(bx - 6, WATER, 3, 1, '#ffffff'); rect(bx + 4, WATER, 3, 1, '#ffffff'); }
             if (state === 'bite') mark(bx, WATER - 24 - fast * 2);
@@ -253,8 +310,9 @@
         } else {
             line(tx, ty, tx + 3, ty + 20, '#e8eef8');
         }
-        if (state === 'reel') meters();
         for (const d of drops) rect(d.x, d.y, 2, 2, '#c8e6ff');
+        weatherLayer();
+        if (state === 'reel') meters();
     }
     function bobber(x, y) {
         rect(x - 3, y - 4, 7, 8, '#1d1526');
@@ -316,6 +374,10 @@
                 }
                 for (const d of drops) { d.x += d.vx * STEP; d.y += d.vy * STEP; d.vy += 220 * STEP; d.life -= STEP; }
                 drops = drops.filter(d => d.life > 0);
+                for (const t of pops) t.life -= STEP;
+                pops = pops.filter(t => t.life > 0);
+                shake = Math.max(0, shake - STEP);
+                flash = Math.max(0, flash - STEP);
             }
         }
         draw();
@@ -363,7 +425,7 @@
         const act = b.dataset.act;
         if (act === 'start') start();
         else if (act === 'dex') dexPanel();
-        else if (act === 'title') { run = null; titlePanel(); update(); }
+        else if (act === 'title') { run = null; pops = []; titlePanel(); update(); }
         else if (act === 'resume') setPaused(false);
         else if (act === 'next' && run.state === 'result' && run.t >= Rules.RESULT_LOCK) {
             Rules.press(run);

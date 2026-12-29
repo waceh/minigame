@@ -4,11 +4,12 @@
     const KEY = 'minigame.otterfish.v1';
     const num = v => Number.isFinite(v) && v > 0 ? Math.floor(v) : 0;
     function parse(text) {
-        const save = { bestScore: 0, bestNight: 0, dex: {} };
+        const save = { bestScore: 0, bestNight: 0, bestStreak: 0, dex: {} };
         try {
             const raw = JSON.parse(text);
             save.bestScore = num(raw.bestScore);
             save.bestNight = num(raw.bestNight);
+            save.bestStreak = num(raw.bestStreak);
             for (const [id, n] of Object.entries(raw.dex || {})) if (num(n)) save.dex[id] = num(n);
         } catch { /* 없거나 깨진 저장은 새로 시작 */ }
         return save;

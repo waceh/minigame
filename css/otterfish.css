@@ -1,5 +1,5 @@
-@font-face { font-family: 'Galmuri9'; src: url('fonts/otterfish/Galmuri9.woff2') format('woff2'); font-display: swap; }
-@font-face { font-family: 'Galmuri11'; src: url('fonts/otterfish/Galmuri11-Bold.woff2') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Galmuri9'; src: url('fonts/otterfish/Galmuri9.woff2?v=1.1.0') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Galmuri11'; src: url('fonts/otterfish/Galmuri11-Bold.woff2?v=1.1.0') format('woff2'); font-display: swap; }
 
 :root { --stage: 360px; }
 * { box-sizing: border-box; }
@@ -10,11 +10,11 @@ header strong { font-size: 13px; white-space: nowrap; overflow: hidden; }
 header .minigame-mute { font-family: 'Galmuri9', monospace; }
 main { display: flex; flex-direction: column; align-items: center; gap: 6px; padding-bottom: 8px; }
 
-.frame { border: 8px solid transparent; border-image: url('../img/otterfish/frame.png') 8 fill / 8px; image-rendering: pixelated; }
+.frame { border: 8px solid transparent; border-image: url('../img/otterfish/frame.png?v=1.1.0') 8 fill / 8px; image-rendering: pixelated; }
 #hud { width: var(--stage); max-width: 100%; display: flex; justify-content: space-between; align-items: center; white-space: nowrap; font-size: 13px; }
 #hud[hidden], #panel[hidden] { display: none; }
 #hud b.done { color: #9ce07a; }
-.icon { display: inline-block; width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px; background: url('../img/otterfish/icons.png') 0 0 / 32px 16px; image-rendering: pixelated; }
+.icon { display: inline-block; width: 16px; height: 16px; margin-right: 4px; vertical-align: -3px; background: url('../img/otterfish/icons.png?v=1.1.0') 0 0 / 32px 16px; image-rendering: pixelated; }
 .icon.bait { background-position: -16px 0; }
 
 #stage { position: relative; flex: none; }
@@ -26,6 +26,7 @@ main { display: flex; flex-direction: column; align-items: center; gap: 6px; pad
 #panel ol { padding-left: 20px; text-align: left; font: 13px/1.7 'Galmuri11', monospace; }
 .red, b.red { color: #ff8d7a; }
 .best { color: #b8cede; font-size: 13px; }
+.bonus { color: #9ce07a; font-size: 13px; }
 .total b { color: #fff0a0; font-size: 22px; }
 
 .pix { font: 15px 'Galmuri11', monospace; color: #1d1526; background: #c9d2de; border: 2px solid #1d1526; box-shadow: inset 2px 2px 0 #fff, inset -2px -3px 0 #8a95aa; padding: 8px 14px; min-height: 40px; cursor: pointer; }
@@ -40,15 +41,15 @@ main { display: flex; flex-direction: column; align-items: center; gap: 6px; pad
 
 /* 도트 그림은 정수 배율로만 키운다 */
 .spr { display: block; image-rendering: pixelated; }
-.spr.fish { width: 64px; height: 64px; background: url('../img/otterfish/fish.png') 0 calc(var(--row) * -64px) / 128px 448px; }
-.spr.boss { width: 96px; height: 96px; background: url('../img/otterfish/bosses.png') 0 calc(var(--row) * -96px) / 192px 192px; }
-.spr.fish.big { width: 96px; height: 96px; background-size: 192px 672px; background-position: 0 calc(var(--row) * -96px); }
-.spr.otter { width: 96px; height: 96px; background: url('../img/otterfish/otter.png') -480px 0 / 768px 96px; }
+.spr.fish { width: 64px; height: 64px; background: url('../img/otterfish/fish.png?v=1.1.0') 0 calc(var(--row) * -64px) / 128px 640px; }
+.spr.boss { width: 96px; height: 96px; background: url('../img/otterfish/bosses.png?v=1.1.0') 0 calc(var(--row) * -96px) / 192px 288px; }
+.spr.fish.big { width: 96px; height: 96px; background-size: 192px 960px; background-position: 0 calc(var(--row) * -96px); }
+.spr.otter { width: 96px; height: 96px; background: url('../img/otterfish/otter.png?v=1.1.0') -480px 0 / 768px 96px; }
 .spr.otter.sad { background-position: -672px 0; }
 
 .dex { list-style: none; padding: 0; width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; }
 .dex li { display: flex; flex-direction: column; align-items: center; justify-content: flex-end; font-size: 11px; line-height: 1.4; }
-.dex .spr.boss { width: 48px; height: 48px; background-size: 96px 96px; background-position: 0 calc(var(--row) * -48px); }
-.dex .spr.fish { width: 32px; height: 32px; margin: 8px; background-size: 64px 224px; background-position: 0 calc(var(--row) * -32px); }
+.dex .spr.boss { width: 48px; height: 48px; background-size: 96px 144px; background-position: 0 calc(var(--row) * -48px); }
+.dex .spr.fish { width: 32px; height: 32px; margin: 8px; background-size: 64px 320px; background-position: 0 calc(var(--row) * -32px); }
 .dex em { font-style: normal; color: #b8cede; }
 .dex .unknown .spr { filter: brightness(0) invert(.45); }

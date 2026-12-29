@@ -30,6 +30,10 @@ MOON = R('ffffff', 'c8e6ff', '8aa8f0', '5460b0')
 BOOT = R('a8b86a', '6e8444', '48602e', '2a3a1e')
 CAT = R('a8a8d0', '6a6a9c', '45456e', '2b2a48')
 KOI = R('fff8ec', 'f0e0d0', 'b8a4b0', '7a6482')
+JELLY = R('ffd8f0', 'f296d0', 'b85ea8', '6e3878')
+ANGLER = R('b890d8', '7a58a8', '523878', '30204c')
+WOOD = R('d8a468', 'a4723e', '6e4628', '40261a')
+SHELL = R('b8e890', '6cae5c', '417a48', '234a34')
 
 
 def new(w, h):
@@ -236,6 +240,50 @@ def fish(kind, f):
             d.rectangle((x, 27, x + 1, 28), BOOT[3])
         d.line([(17, 13), (22, 15), (17, 17)], CREAM[2])
         blob(d, (18 + f, 1, 22 + f, 5), EEL)
+    elif kind == 'jelly':
+        sw = 2 if f else -2
+        blob(d, (6, 4, 25, 23 - f), JELLY)
+        d.rectangle((6, 17, 25, 23), c('000000', 0))
+        for i, x in enumerate((9, 13, 18, 22)):
+            s = sw if i % 2 else -sw
+            d.line([(x, 17), (x + s, 21), (x - s // 2, 25), (x + s, 29)], fill=JELLY[2])
+            d.point((x + s, 29), JELLY[0])
+        d.line([(7, 16), (24, 16)], JELLY[3])
+        for x in (8, 12, 16, 20):
+            d.point([(x, 17), (x + 1, 18), (x + 2, 17)], JELLY[1])
+        eye(d, 11, 11, True)
+        eye(d, 19, 11, True)
+        d.point([(15, 14), (16, 14)], c(INK))
+        d.point([(9, 14), (22, 14)], RED[0])
+        d.point([(15, 6), (14, 7), (15, 7), (16, 7), (15, 8)], c('fff3a0'))
+    elif kind == 'angler':
+        fish_body(d, f, ANGLER, 4, 9, 24, 26, ANGLER)
+        d.rectangle((4, 18, 16, 22), RED[3])
+        d.point([(5, 18), (8, 18), (11, 18), (14, 18), (7, 22), (10, 22), (13, 22)], c('ffffff'))
+        d.line([(4, 23), (16, 23)], ANGLER[0])
+        eye(d, 9, 13, True)
+        d.line([(12, 9), (10, 3), (5, 2), (3, 5 + f)], ANGLER[1])
+        d.rectangle((1, 5 + f, 4, 8 + f), c('ffd86a'))
+        d.rectangle((2, 6 + f, 3, 7 + f), c('fffbe4'))
+        d.point([(18, 13), (21, 17), (17, 19)], c('6ae0e8'))
+        pectoral(d, f, 17, 20, ANGLER)
+    elif kind == 'chest':
+        d.rectangle((5, 14, 26, 27), WOOD[1])
+        d.rectangle((5, 23, 26, 27), WOOD[2])
+        d.pieslice((5, 6, 26, 22), 180, 360, fill=WOOD[1])
+        d.line([(9, 9), (22, 9)], WOOD[0])
+        for x in (8, 22):
+            d.rectangle((x, 8, x + 1, 27), STRAW[2])
+            d.line([(x, 9), (x, 26)], STRAW[1])
+        d.rectangle((5, 14, 26, 15), STRAW[1])
+        d.line([(5, 16), (26, 16)], WOOD[3])
+        d.rectangle((13, 13, 18, 19), STRAW[1])
+        d.rectangle((15, 15, 16, 17), c(INK))
+        d.line([(13, 13), (18, 13)], STRAW[0])
+        # 반짝임과 거품
+        for x, y in ((3, 7), (28, 11)) if f else ((27, 5), (4, 12)):
+            d.point([(x, y), (x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)], c('fff3a0'))
+        d.point([(17, 3 - f), (19, 1 + f)], MOON[1])
     return outline(im)
 
 
@@ -261,6 +309,28 @@ def boss(kind, f):
         d.line([(10, 13), (22, 12)], STRAW[2])
         d.line([(10, 7), (11, 12)], STRAW[0])
         d.rectangle((15, 9, 17, 11), RED[1])
+    elif kind == 'turtle':
+        blob(d, (12, 8, 42, 38), SHELL)
+        d.rectangle((10, 33, 43, 38), c('000000', 0))
+        for box in ((10, 32, 18, 43 - f * 2), (29, 32, 37, 41 + f * 2)):
+            blob(d, box, OLIVE)
+        d.polygon([(39, 30), (46, 32 + sw), (39, 35)], fill=OLIVE[2])
+        d.rectangle((14, 31, 40, 34), STRAW[2])
+        d.line([(14, 31), (40, 31)], STRAW[0])
+        # 등딱지 무늬와 초승달
+        for pts in ([(20, 14), (30, 12), (35, 19)], [(20, 14), (19, 24), (28, 27), (36, 24), (35, 19)], [(19, 24), (14, 28)], [(36, 24), (40, 28)], [(28, 27), (28, 31)]):
+            d.line(pts, SHELL[3])
+        d.ellipse((24, 15, 31, 22), fill=c('fff3c0'))
+        d.ellipse((27, 14, 33, 20), fill=SHELL[1])
+        # 머리, 흰 눈썹과 수염
+        blob(d, (1, 16, 17, 32), OLIVE)
+        eye(d, 6, 22, True)
+        eye(d, 12, 22)
+        d.line([(3, 19), (8, 18)], c('ffffff'), width=2)
+        d.line([(11, 18), (15, 20)], c('ffffff'), width=2)
+        d.line([(2, 27), (8, 28)], c(INK))
+        d.polygon([(5, 30), (13, 30), (10, 36 + f), (8, 33), (6, 40 - f)], fill=CREAM[0])
+        d.line([(8, 33), (10, 35)], CREAM[2])
     else:  # dragonkoi
         d.polygon([(33, 24), (47, 8 + sw), (41, 24 + sw), (47, 42 + sw)], fill=RED[1])
         d.line([(36, 23), (45, 11 + sw)], RED[0])
@@ -280,14 +350,15 @@ def boss(kind, f):
 
 
 def fish_sheets():
-    names = ['minnow', 'crucian', 'goldfish', 'puffer', 'eel', 'mooncarp', 'boot']
+    names = ['minnow', 'crucian', 'goldfish', 'puffer', 'eel', 'mooncarp', 'boot', 'jelly', 'angler', 'chest']
     s, _ = new(64, 32 * len(names))
     for i, n in enumerate(names):
         for f in (0, 1):
             s.paste(fish(n, f), (f * 32, i * 32))
     s.save(OUT / 'fish.png')
-    b, _ = new(96, 96)
-    for i, n in enumerate(['catking', 'dragonkoi']):
+    bosses = ['catking', 'dragonkoi', 'turtle']
+    b, _ = new(96, 48 * len(bosses))
+    for i, n in enumerate(bosses):
         for f in (0, 1):
             b.paste(boss(n, f), (f * 48, i * 48))
     b.save(OUT / 'bosses.png')
@@ -404,6 +475,31 @@ def background():
     im.save(OUT / 'bg.png')
 
 
+def weather():
+    # 16x16 칸: 0~1 빗방울, 2~3 별똥별, 4~5 안개
+    s, d = new(96, 16)
+    for i, n in enumerate((7, 5)):
+        x0 = i * 16
+        for k in range(n):
+            d.point((x0 + 9 - k // 3, 4 + k), c('c8e6ff', 90 + k * 22))
+    for i in range(2):
+        x0 = 32 + i * 16
+        for k in range(10):
+            d.point((x0 + 6 + k, 9 - k * 6 // 10), c('fff3c0' if k < 5 else 'b47aa8', 255 - k * 20))
+        r = 3 if i else 2
+        d.line([(x0 + 4 - r, 10), (x0 + 4 + r, 10)], c('fff6a0'))
+        d.line([(x0 + 4, 10 - r), (x0 + 4, 10 + r)], c('fff6a0'))
+        d.rectangle((x0 + 3, 9, x0 + 5, 11), c('ffffff'))
+    for i in range(2):
+        for y in range(16):
+            for x in range(16):
+                k = math.sin((x + i * 16) / 32 * math.tau) * 3 + 7
+                dist = abs(y - k)
+                if dist < 5 and BAYER[y % 4][x % 4] < 11 - dist * 2:
+                    d.point((64 + i * 16 + x, y), c('d8dcf4', 70))
+    s.save(OUT / 'weather.png')
+
+
 def ui():
     # 창 테두리(9칸 분할, 한 칸 8px)
     im, d = new(24, 24)
@@ -437,4 +533,5 @@ if __name__ == '__main__':
     fish_sheets()
     background()
     ui()
+    weather()
     print('ok')

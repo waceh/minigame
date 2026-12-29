@@ -2,7 +2,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const R = require('./rules.js');
 const Save = require('./save.js');
-const { FISH, BOSSES, UPGRADES, RULES } = require('./data.js');
+const { FISH, BOSSES, UPGRADES, WEATHERS, RULES } = require('./data.js');
 
 const seeded = (s = 1) => () => (s = (s * 16807) % 2147483647) / 2147483647;
 const run = () => R.createRun(seeded(42));
@@ -137,4 +137,71 @@ test('저장: 깨진 값은 새로 시작하고 최고 기록은 줄지 않는�
     assert.equal(Save.record(s, 50, 1), false);
     assert.deepEqual([s.bestScore, s.bestNight, s.dex.eel], [100, 3, 2]);
     assert.equal(Save.record(s, 150, 4), true);
+});
+
+test('완벽 챔질과 연속 성공은 보너스를 주고, 놓치면 연속이 끊긴다', () => {
+    const g = run();
+    hookAt(g, 0.9); // 입질 순간에 챈다
+    assert.equal(g.perfect, true);
+    reel(g);
+    assert.equal(g.result.value, R.fishValue(g, g.result.fish) + g.result.bonus);
+    assert.ok(g.result.bonus > 0);
+    assert.equal(g.streak, 1);
+    advance(g, 1);
+    R.press(g);
+    R.press(g);
+    advance(g, 1, false, 'wait');
+    R.press(g);
+    assert.equal(g.streak, 0);
+});
+
+test('늦게 채면 완벽이 아니다', () => {
+    const g = run();
+    R.press(g);
+    advance(g, 20, false, 'bite');
+    advance(g, R.perfectWindow(g) + 0.05);
+    R.press(g);
+    assert.equal(g.state, 'reel');
+    assert.equal(g.perfect, false);
+});
+
+test('첫 밤은 맑고, 날씨마다 값과 힘이 달라진다', () => {
+    const g = run();
+    assert.equal(g.weather, 'clear');
+    const [v, s] = [R.fishValue(g, FISH[1]), R.strength(g, FISH[1])];
+    g.weather = 'meteor';
+    assert.ok(R.fishValue(g, FISH[1]) > v);
+    g.weather = 'rain';
+    assert.ok(R.strength(g, FISH[1]) > s);
+});
+
+test('보물상자는 미끼를 돌려준다', () => {
+    const g = run();
+    hookAt(g, 0.9);
+    g.fish = FISH.find(f => f.gift);
+    const bait = g.bait;
+    reel(g);
+    assert.equal(g.result.ok, true);
+    assert.equal(g.bait, bait + 1);
+});
+
+test('모든 날씨에서 모든 대장을 요령껏 낚을 수 있다', () => {
+    for (const weather of WEATHERS) for (const night of [3, 6, 9]) {
+        let wins = 0;
+        for (let seed = 1; seed <= 20; seed++) {
+            const g = R.createRun(seeded(seed));
+            g.night = night;
+            g.weather = weather.id;
+            hookAt(g, 0.9);
+            assert.equal(g.fish, BOSSES[night / 3 - 1]);
+            reel(g);
+            if (g.result.ok) wins++;
+        }
+        assert.ok(wins >= 12, `${weather.id} night ${night}: ${wins}/20`);
+    }
+});
+
+test('예전 저장 데이터도 그대로 열린다', () => {
+    const s = Save.parse('{"bestScore":500,"bestNight":4,"dex":{"minnow":3,"catking":1}}');
+    assert.deepEqual(s, { bestScore: 500, bestNight: 4, bestStreak: 0, dex: { minnow: 3, catking: 1 } });
 });
