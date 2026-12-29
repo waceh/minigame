@@ -1,10 +1,17 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
 body { min-height: 100dvh; color: #f6f7ff; font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: radial-gradient(circle at 50% -25%, #33447f 0, #161c3d 43%, #090d22 100%); }
-.main-container { width: min(100%, 1600px); min-height: 100dvh; margin: auto; padding: clamp(18px, 2.5vw, 42px); display: grid; grid-template-rows: auto auto minmax(0, 1fr) auto; gap: clamp(10px, 1.5vh, 20px); }
+.main-container { width: min(100%, 1600px); min-height: 100dvh; margin: auto; padding: clamp(18px, 2.5vw, 42px); display: grid; grid-template-rows: auto auto auto 1fr auto; gap: clamp(10px, 1.5vh, 20px); }
 .main-container h1 { margin: 0; font-size: clamp(2rem, 3vw, 3.4rem); letter-spacing: -.055em; }
 .subtitle { margin: 0; color: #adb9da; font-size: clamp(.9rem, 1.2vw, 1.1rem); }
-.game-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); grid-auto-rows: minmax(170px, 1fr); gap: clamp(10px, 1.2vw, 20px); }
+.tabs { display: flex; gap: 8px; border-bottom: 1px solid rgba(173,185,218,.25); }
+.tab { min-height: 48px; margin-bottom: -1px; padding: 0 18px; border: 0; border-bottom: 3px solid transparent; color: #adb9da; background: none; font: inherit; font-size: clamp(1.05rem, 1.4vw, 1.3rem); font-weight: 700; cursor: pointer; }
+.tab:hover { color: #f6f7ff; }
+.tab[aria-selected="true"] { color: #f6f7ff; border-bottom-color: #7cb8ff; }
+.tab:focus-visible { outline: 3px solid #fff; outline-offset: -3px; border-radius: 8px; }
+.category { min-width: 0; }
+.category[hidden] { display: none; }
+.game-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); grid-auto-rows: minmax(170px, 1fr); gap: clamp(10px, 1.2vw, 20px); }
 .game-card { --accent: #7cb8ff; position: relative; display: flex; flex-direction: column; justify-content: flex-end; overflow: hidden; min-width: 0; padding: clamp(18px, 2vw, 32px); border: 1px solid color-mix(in srgb, var(--accent) 44%, transparent); border-radius: 22px; color: inherit; text-decoration: none; background: radial-gradient(circle at 80% 5%, color-mix(in srgb, var(--accent) 34%, transparent), transparent 56%), linear-gradient(145deg, #262e56, #161d3d 75%); box-shadow: inset 0 1px rgba(255,255,255,.15), 0 12px 32px rgba(0,0,0,.16); transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease; }
 .game-card:nth-child(8n+2) { --accent: #ffba84; }
 .game-card:nth-child(8n+3) { --accent: #e99dff; }
