@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>수달의 달빛 낚시</title>
+    <link rel="stylesheet" href="css/otterfish.css?v=1.0.0">
+</head>
+<body>
+    <header>
+        <a href="index.html">← 목록</a>
+        <strong>수달의 달빛 낚시</strong>
+    </header>
+    <main>
+        <div id="hud" class="frame" hidden>
+            <span id="night"></span>
+            <span><i class="icon coin" role="img" aria-label="동전"></i><b id="coins"></b></span>
+            <span><i class="icon bait" role="img" aria-label="미끼"></i><b id="bait"></b></span>
+        </div>
+        <div id="stage">
+            <canvas id="view" width="180" height="240" aria-label="달밤의 연못에서 낚시하는 수달"></canvas>
+            <div id="panel" class="frame" hidden></div>
+        </div>
+        <p id="msg" aria-live="polite"></p>
+        <button type="button" id="action" class="pix primary" disabled>던지기</button>
+    </main>
+    <script src="js/common/mute.js"></script>
+    <script src="js/otterfish/data.js?v=1.0.0"></script>
+    <script src="js/otterfish/rules.js?v=1.0.0"></script>
+    <script src="js/otterfish/save.js?v=1.0.0"></script>
+    <script src="js/otterfish/audio.js?v=1.0.0"></script>
+    <script src="js/otterfish/main.js?v=1.0.0"></script>
+</body>
+</html>
