@@ -1,0 +1,50 @@
+@font-face { font-family: 'Galmuri9'; src: url('fonts/witchlink/Galmuri9.woff2?v=1.0.0') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Galmuri11'; src: url('fonts/witchlink/Galmuri11-Bold.woff2?v=1.0.0') format('woff2'); font-display: swap; }
+
+:root { --stage: 360px; }
+* { box-sizing: border-box; }
+body { margin: 0; min-height: 100vh; background: #17102a; color: #f4efff; font: 14px/1.5 'Galmuri11', monospace; word-break: keep-all; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 4px 8px; }
+header a { color: #fff0a0; text-decoration: none; white-space: nowrap; }
+header strong { font-size: 13px; white-space: nowrap; overflow: hidden; }
+header .minigame-mute { font-family: 'Galmuri9', monospace; }
+#pause { font: 12px 'Galmuri11', monospace; color: #f4efff; background: #33205c; border: 2px solid #7e52c4; min-width: 32px; min-height: 28px; cursor: pointer; }
+main { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-bottom: 6px; }
+
+.frame { border: 6px solid transparent; border-image: url('../img/witchlink/frame.png?v=1.0.0') 6 fill / 6px; image-rendering: pixelated; }
+#hud { width: var(--stage); max-width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 0 4px; white-space: nowrap; font-size: 12px; }
+#hud[hidden], #panel[hidden] { display: none; }
+.hpbox { display: flex; align-items: center; flex: 0 1 130px; }
+.bar { position: relative; flex: 1; height: 16px; background: #431830; border: 2px solid #1d1526; }
+#hpbar { position: absolute; inset: 0 auto 0 0; background: #c8344c; }
+.bar b { position: relative; display: block; text-align: center; line-height: 12px; font-size: 11px; }
+.icon { display: inline-block; width: 16px; height: 16px; margin-right: 3px; vertical-align: -3px; flex: none; background: url('../img/witchlink/icons.png?v=1.0.0') 0 0 / 64px 16px; image-rendering: pixelated; }
+.icon.armor { background-position: -16px 0; }
+.icon.gem { background-position: -32px 0; }
+
+#stage { position: relative; flex: none; }
+#view { display: block; width: 100%; height: 100%; image-rendering: pixelated; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+#view:focus { outline: none; }
+#view:focus-visible { outline: 2px solid #6fd8c8; }
+#panel { position: absolute; inset: 8px; overflow-y: auto; display: flex; flex-direction: column; align-items: center; justify-content: safe center; gap: 8px; text-align: center; padding: 4px 6px; }
+#panel > * { flex: none; margin: 0; }
+#panel h1 { font-size: 24px; color: #fff0a0; text-shadow: 2px 2px 0 #1d1526; }
+#panel h2 { font-size: 20px; color: #fff0a0; text-shadow: 2px 2px 0 #1d1526; }
+#panel ol { padding-left: 20px; text-align: left; font: 13px/1.6 'Galmuri11', monospace; }
+.best { color: #b8cede; font-size: 13px; }
+.hint { color: #b8a8e0; font: 11px/1.4 'Galmuri9', monospace; }
+.total b { color: #fff0a0; font-size: 22px; }
+
+.pix { font: 15px 'Galmuri11', monospace; color: #1d1526; background: #c9d2de; border: 2px solid #1d1526; box-shadow: inset 2px 2px 0 #fff, inset -2px -3px 0 #8a95aa; padding: 8px 14px; min-height: 40px; cursor: pointer; }
+.pix.primary { background: #f4c542; box-shadow: inset 2px 2px 0 #fff3a6, inset -2px -3px 0 #c48a22; }
+.pix:focus-visible { outline: 3px solid #fff; outline-offset: 1px; }
+.pix.choice { width: 100%; display: flex; flex-direction: column; gap: 2px; }
+.pix.choice span { font: 12px 'Galmuri9', monospace; }
+#msg { margin: 0; min-height: 21px; width: var(--stage); max-width: 100%; padding: 0 6px; text-align: center; font-size: 13px; color: #c8e6ff; }
+
+/* 도트 그림은 정수 배율로만 키운다 */
+.spr { display: inline-block; image-rendering: pixelated; }
+.spr.witch { width: 96px; height: 96px; background: url('../img/witchlink/witch.png?v=1.0.0') -384px 0 / 576px 96px; }
+.spr.witch.hurt { background-position: -288px 0; }
+.spr.tile { width: 28px; height: 28px; background: url('../img/witchlink/tiles.png?v=1.0.0') 0 calc(var(--row) * -28px) / 56px 308px; }
+.spr.tile.mini { vertical-align: middle; }

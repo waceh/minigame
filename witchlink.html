@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>한붓 마녀</title>
+    <link rel="stylesheet" href="css/witchlink.css?v=1.0.0">
+</head>
+<body>
+    <header>
+        <a href="index.html">← 목록</a>
+        <strong>한붓 마녀</strong>
+        <button type="button" id="pause" aria-label="일시정지">Ⅱ</button>
+    </header>
+    <main>
+        <div id="hud" class="frame" hidden>
+            <span class="hpbox"><i class="icon heart" role="img" aria-label="체력"></i><span class="bar"><span id="hpbar"></span><b id="hp"></b></span></span>
+            <span><i class="icon armor" role="img" aria-label="방어"></i><b id="armor"></b></span>
+            <span><i class="icon gem" role="img" aria-label="보석"></i><b id="gems"></b></span>
+            <span id="turn"></span>
+        </div>
+        <div id="stage">
+            <canvas id="view" width="180" height="252" tabindex="0" aria-label="마녀의 지하실. 조각을 이어 괴물을 물리치는 6x6 판"></canvas>
+            <div id="panel" class="frame" hidden></div>
+        </div>
+        <p id="msg" aria-live="polite"></p>
+    </main>
+    <script src="js/common/mute.js"></script>
+    <script src="js/witchlink/data.js?v=1.0.0"></script>
+    <script src="js/witchlink/rules.js?v=1.0.0"></script>
+    <script src="js/witchlink/save.js?v=1.0.0"></script>
+    <script src="js/witchlink/audio.js?v=1.0.0"></script>
+    <script src="js/witchlink/main.js?v=1.0.0"></script>
+</body>
+</html>
