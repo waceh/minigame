@@ -319,6 +319,18 @@ def mini(kind, f):
         for x in (7, 16):
             d.polygon([(x, 17 + y), (x + 2, 13 + y), (x + 4, 17 + y)], GOLD[0])
         d.polygon([(7, 20 + y), (10, 22 + y), (13, 20 + y), (17, 22 + y), (20, 20 + y), (17, 24 + y), (10, 24 + y)], GOLD[1])
+    elif kind == 'queen':
+        blob(d, (3, 7 + y, 22, 23 + y), HAT)
+        d.polygon([(8, 19 + y), (17, 19 + y), (22, 25), (3, 25)], GHOST[1])
+        d.polygon([(15, 19 + y), (17, 19 + y), (22, 25), (16, 25)], GHOST[2])
+        blob(d, (6, 9 + y, 19, 20 + y), GHOST)
+        d.polygon([(6, 13 + y), (8, 9 + y), (17, 9 + y), (19, 13 + y), (13, 11 + y), (12, 13 + y)], HAT[1])
+        for x in (9, 15):
+            d.rectangle((x, 13 + y, x + 1, 16 + y), BLACK)
+            d.point((x, 13 + y), WHITE)
+        d.line([(12, 18 + y), (13, 18 + y)], HAT[3])
+        d.rectangle((21, 15 + y, 25, 21 + y), GOLD[2])
+        d.rectangle((22, 16 + y, 24, 20 + y), GOLD[0])
     else:
         for i, x in enumerate((4, 9, 17, 22)):
             d.line([(8 + i * 4, 18), (x + ((i + f) % 2) * 2 - 1, 26)], INKY[2], width=3)
@@ -330,16 +342,96 @@ def mini(kind, f):
     return outline(im)
 
 
+def mimic(f):
+    im, d = new(28, 28)
+    y = f
+    d.rectangle((4, 16, 23, 25), WOOD[1])
+    d.rectangle((17, 16, 23, 25), WOOD[2])
+    d.line([(4, 25), (23, 25)], WOOD[3])
+    lid = 4 - y * 2
+    d.polygon([(4, lid + 5), (7, lid), (20, lid), (23, lid + 5), (23, lid + 7), (4, lid + 7)], WOOD[1])
+    d.line([(7, lid + 1), (20, lid + 1)], WOOD[0])
+    d.rectangle((4, lid + 8, 23, 15), INKY[3])
+    for x in range(5, 23, 4):
+        d.polygon([(x, lid + 8), (x + 3, lid + 8), (x + 1, lid + 11)], WHITE)
+        d.polygon([(x + 1, 15), (x + 4, 15), (x + 2, 13)], WHITE)
+    for x in (9, 17):
+        d.rectangle((x, lid + 3, x + 2, lid + 6), GOLD[0])
+        d.point((x + 1, lid + 5), BLACK)
+    for x in (6, 20):
+        d.line([(x, 16), (x, 25)], GOLD[2], width=2)
+    d.rectangle((12, 17, 15, 20), GOLD[1])
+    d.point((13, 19), BLACK)
+    d.line([(12, 15), (12, 17 + y)], RED[1], width=2)
+    return outline(im)
+
+
+def queen(f):
+    """48px 대장: 등불을 든 유령 여왕."""
+    im, d = new(48, 48)
+    y = f
+    # 뒤로 길게 흐르는 머리카락
+    blob(d, (6, 7 + y, 37, 36 + y), HAT)
+    d.polygon([(6, 22 + y), (14, 22 + y), (10, 40 + y), (2, 37 + y)], HAT[1])
+    d.polygon([(30, 22 + y), (37, 22 + y), (40, 38 + y), (33, 39 + y)], HAT[2])
+    # 드레스
+    d.polygon([(15, 28 + y), (28, 28 + y), (37, 43 + y), (6, 43 + y)], GHOST[1])
+    d.polygon([(24, 28 + y), (28, 28 + y), (37, 43 + y), (27, 43 + y)], GHOST[2])
+    for i, x in enumerate((6, 14, 22, 30)):
+        d.polygon([(x, 43 + y), (x + 7, 43 + y), (x + 3, 46 - (i + f) % 2)], GHOST[2])
+    d.polygon([(19, 29 + y), (24, 29 + y), (22, 43 + y), (21, 43 + y)], HAT[1])
+    # 얼굴과 앞머리
+    blob(d, (11, 11 + y, 32, 29 + y), GHOST)
+    d.polygon([(11, 19 + y), (12, 11 + y), (31, 11 + y), (32, 19 + y), (27, 15 + y), (23, 13 + y), (21, 17 + y), (20, 13 + y), (16, 15 + y)], HAT[1])
+    for x, s in ((15, -1), (25, 1)):
+        d.rectangle((x, 19 + y, x + 2, 23 + y), BLACK)
+        d.point((x, 19 + y), WHITE)
+        d.line([(x + 1 + s, 19 + y), (x + 1 + s * 3, 18 + y)], BLACK)
+    d.point([(13, 24 + y), (14, 24 + y), (29, 24 + y), (30, 24 + y)], PINK[1])
+    d.line([(20, 25 + y), (21, 26 + y), (22, 26 + y), (23, 25 + y)], HAT[3])
+    d.line([(16, 30 + y), (27, 30 + y)], GOLD[1])
+    d.rectangle((21, 31 + y, 22, 32 + y), GREEN[1])
+    crown(d, 13, 5 + y, 17)
+    # 팔과 등불
+    d.line([(29, 33 + y), (40, 23 + y)], GHOST[1], width=3)
+    d.line([(42, 17), (42, 23 + y)], GOLD[2])
+    d.polygon([(38, 24 + y), (46, 24 + y), (44, 21 + y), (40, 21 + y)], GOLD[1])
+    d.rectangle((38, 24 + y, 46, 35 + y), GOLD[2])
+    d.rectangle((40, 26 + y, 44, 33 + y), GREEN[0] if f else GOLD[0])
+    d.line([(42, 28 + y), (42, 31 + y)], WHITE)
+    d.line([(38, 36 + y), (46, 36 + y)], GOLD[1])
+    return outline(im)
+
+
+def bomb(f):
+    """별폭죽: 별 문양이 박힌 둥근 폭죽."""
+    im, d = new(28, 28)
+    blob(d, (4, 8, 22, 26), INKY)
+    d.rectangle((11, 5, 16, 9), STEEL[1])
+    d.line([(11, 5), (11, 9)], STEEL[0])
+    d.line([(14, 5), (16, 2), (20, 2)], WOOD[0], width=1)
+    pts = []
+    for i in range(10):
+        a = -math.pi / 2 + i * math.pi / 5
+        r = 6 if i % 2 == 0 else 2.6
+        pts.append((round(13.5 + r * math.cos(a)), round(18 + r * math.sin(a))))
+    d.polygon(pts, GOLD[f])
+    d.line([(7, 14), (9, 11)], WHITE)
+    for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1)) + (((2, 0), (-2, 0), (0, 2), (2, -2), (-2, -2)) if f else ((1, 1), (-1, -1))):
+        d.point((22 + dx, 3 + dy), RED[0] if (dx or dy) else GOLD[0])
+    return outline(im)
+
+
 # ───────── 마녀 (32x32) ─────────
-def witch(pose):
+def witch(pose, hair=HAIR, hat=HAT, robe=ROBE, band=GOLD):
     im, d = new(32, 32)
     b = 1 if pose in ('idle1', 'happy1') else 0
     lean = 2 if pose == 'cast' else (-2 if pose == 'hurt' else 0)
     # 머리카락(뒤)
-    blob(d, (6 + lean, 10 + b, 24 + lean, 25 + b), HAIR)
+    blob(d, (6 + lean, 10 + b, 24 + lean, 25 + b), hair)
     # 로브와 발
-    d.polygon([(12, 21 + b), (20, 21 + b), (24, 29), (8, 29)], ROBE[1])
-    d.polygon([(17, 21 + b), (20, 21 + b), (24, 29), (19, 29)], ROBE[2])
+    d.polygon([(12, 21 + b), (20, 21 + b), (24, 29), (8, 29)], robe[1])
+    d.polygon([(17, 21 + b), (20, 21 + b), (24, 29), (19, 29)], robe[2])
     d.line([(8, 29), (24, 29)], GOLD[2])
     d.rectangle((11, 30, 14, 30), WOOD[2])
     d.rectangle((18, 30, 21, 30), WOOD[2])
@@ -347,7 +439,7 @@ def witch(pose):
     # 얼굴
     hx, hy = 8 + lean, 10 + b
     blob(d, (hx, hy, hx + 15, hy + 12), SKIN)
-    d.polygon([(hx, hy + 1), (hx + 15, hy + 1), (hx + 14, hy + 4), (hx + 9, hy + 3), (hx + 5, hy + 5), (hx + 1, hy + 4)], HAIR[1])
+    d.polygon([(hx, hy + 1), (hx + 15, hy + 1), (hx + 14, hy + 4), (hx + 9, hy + 3), (hx + 5, hy + 5), (hx + 1, hy + 4)], hair[1])
     for ex in (hx + 6, hx + 11):
         if pose.startswith('happy'):
             d.point([(ex - 1, hy + 8), (ex, hy + 7), (ex + 1, hy + 8)], BLACK)
@@ -363,19 +455,19 @@ def witch(pose):
         d.line([(hx + 8, hy + 10), (hx + 9, hy + 10)], SKIN[3])
     # 모자
     tip = -4 if pose == 'hurt' else (3 if b else 4)
-    d.polygon([(hx + 2, hy), (hx + 13, hy), (hx + 9, hy - 6), (hx + 8 + tip, hy - 9), (hx + 5, hy - 6)], HAT[1])
-    d.polygon([(hx + 10, hy - 1), (hx + 13, hy), (hx + 9, hy - 6), (hx + 8 + tip, hy - 9)], HAT[2])
-    d.line([(hx + 5, hy - 5), (hx + 4, hy - 2)], HAT[0])
-    d.line([(hx + 2, hy - 1), (hx + 13, hy - 1)], GOLD[1])
-    blob(d, (hx - 3, hy, hx + 18, hy + 3), HAT)
+    d.polygon([(hx + 2, hy), (hx + 13, hy), (hx + 9, hy - 6), (hx + 8 + tip, hy - 9), (hx + 5, hy - 6)], hat[1])
+    d.polygon([(hx + 10, hy - 1), (hx + 13, hy), (hx + 9, hy - 6), (hx + 8 + tip, hy - 9)], hat[2])
+    d.line([(hx + 5, hy - 5), (hx + 4, hy - 2)], hat[0])
+    d.line([(hx + 2, hy - 1), (hx + 13, hy - 1)], band[1])
+    blob(d, (hx - 3, hy, hx + 18, hy + 3), hat)
     # 팔과 지팡이
     if pose == 'cast':
-        d.line([(20, 23), (25, 20)], ROBE[1], width=3)
+        d.line([(20, 23), (25, 20)], robe[1], width=3)
         d.line([(24, 22), (29, 14)], WOOD[1], width=2)
         for dx, dy in ((0, 0), (1, 0), (-1, 0), (0, 1), (0, -1), (0, -2), (2, 0), (-2, 0), (0, 2)):
             d.point((29 + dx, 12 + dy), GOLD[0])
     else:
-        d.line([(19, 23 + b), (24, 25 + b)], ROBE[1], width=3)
+        d.line([(19, 23 + b), (24, 25 + b)], robe[1], width=3)
         d.line([(25, 28), (27, 17 + b)], WOOD[1], width=2)
         d.rectangle((26, 14 + b, 29, 17 + b), GOLD[1])
         d.point((26, 14 + b), GOLD[0])
@@ -486,12 +578,18 @@ def icons():
 
 # 줄 순서는 js/witchlink/data.js 의 row 와 같다.
 sheet('tiles.png', 28, [star, potion, shield, gem, slime, bat, shroom, ghost,
-                        lambda f: mini('toad', f), lambda f: mini('pumpkin', f), lambda f: mini('octo', f)])
-sheet('bosses.png', 48, [toad, pumpkin, octo])
+                        lambda f: mini('toad', f), lambda f: mini('pumpkin', f), lambda f: mini('octo', f),
+                        mimic, lambda f: mini('queen', f), bomb])
+sheet('bosses.png', 48, [toad, pumpkin, octo, queen])
 poses = ['idle0', 'idle1', 'cast', 'hurt', 'happy0', 'happy1']
-ws, _ = new(32 * len(poses), 32)
-for i, p in enumerate(poses):
-    ws.paste(witch(p), (i * 32, 0))
+# 줄 순서는 data.js 의 WITCHES row 와 같다: 루루, 소다, 밤이
+LOOKS = [{},
+         dict(hair=R('d8f4ff', '8cd4f0', '4c92c4', '2c588c'), hat=BLUE, robe=CREAM, band=STEEL),
+         dict(hair=R('8a7ab0', '50406c', '342848', '201830'), hat=SHROOM, robe=BAT, band=CREAM)]
+ws, _ = new(32 * len(poses), 32 * len(LOOKS))
+for row, look in enumerate(LOOKS):
+    for i, p in enumerate(poses):
+        ws.paste(witch(p, **look), (i * 32, row * 32))
 ws.save(OUT / 'witch.png')
 background()
 frame()

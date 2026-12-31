@@ -2,7 +2,7 @@
 (function (root) {
     'use strict';
     const Data = typeof module !== 'undefined' ? require('./data.js') : root.WitchData;
-    const { TILES, FOES, BOSSES, UPGRADES, RULES } = Data;
+    const { TILES, FOES, BOSSES, UPGRADES, WITCHES, RULES } = Data;
     const N = RULES.size;
 
     const inside = (r, c) => r >= 0 && r < N && c >= 0 && c < N;
@@ -30,14 +30,18 @@
         return makeFoe(state, pick(state.rng, kinds));
     }
 
-    function create(rng) {
+    function create(rng, witchId) {
+        const witch = WITCHES.find(w => w.id === witchId) || WITCHES[0];
         const state = {
             rng: rng || Math.random, board: [], nextId: 1, turn: 0,
             hp: RULES.hp, maxHp: RULES.hp, armor: 0, armorMax: RULES.armorMax,
             baseAtk: RULES.baseAtk, starPower: RULES.starPower, healPer: RULES.healPer, armorPer: RULES.armorPer, gemPer: 1,
+            witch: witch.id, charge: 0, chargeNeed: witch.need,
             gems: 0, gemNeed: RULES.gemNeed, level: 1, offer: null, upgrades: {},
             kills: 0, bossKills: 0, score: 0, bossCount: 0, nextBoss: RULES.firstBoss, over: false
         };
+        Object.assign(state, witch.stats);
+        state.maxHp = state.hp;
         for (let r = 0; r < N; r++) state.board.push(new Array(N).fill(null));
         let foes = 0;
         for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
@@ -66,10 +70,27 @@
         return true;
     }
     function attackPower(state, chain) {
-        const stars = chain.filter(([r, c]) => state.board[r][c].type === 'star').length;
+        const stars = chain.filter(([r, c]) => ['star', 'bomb'].includes(state.board[r][c].type)).length;
         return state.baseAtk + stars * state.starPower + (chain.length >= RULES.bigChain ? RULES.bigBonus : 0);
     }
     const damageTo = (tile, power) => Math.max(0, power - (tile.boss ? BOSSES[tile.boss.index].armor : 0));
+
+    /* 연결에 든 별폭죽이 터지며 닿는 칸 (연결 밖의 칸만). 폭죽끼리는 이어서 터진다. */
+    function blast(state, chain) {
+        const seen = new Set(chain.map(([r, c]) => r * N + c)), out = [];
+        const queue = chain.filter(([r, c]) => state.board[r][c].type === 'bomb');
+        for (let i = 0; i < queue.length; i++) {
+            const [y, x] = queue[i];
+            for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+                const r = y + dy, c = x + dx;
+                if (!inside(r, c) || seen.has(r * N + c)) continue;
+                seen.add(r * N + c);
+                out.push([r, c]);
+                if (state.board[r][c].type === 'bomb') queue.push([r, c]);
+            }
+        }
+        return out;
+    }
 
     /* 연결을 미리 계산 (화면의 안내 문구용) */
     function preview(state, chain) {
@@ -78,38 +99,78 @@
         const n = chain.length, big = n >= RULES.bigChain;
         if (group === 'attack') {
             const power = attackPower(state, chain);
-            const kills = chain.filter(([r, c]) => { const t = state.board[r][c]; return t.type === 'foe' && damageTo(t, power) >= t.hp; }).length;
-            return { group, n, big, value: power, kills };
+            const area = blast(state, chain);
+            const kills = chain.concat(area).filter(([r, c]) => { const t = state.board[r][c]; return t.type === 'foe' && damageTo(t, power) >= t.hp; }).length;
+            return { group, n, big, value: power, kills, area };
         }
         if (group === 'potion') return { group, n, big, value: n * state.healPer + (big ? n : 0) };
         if (group === 'shield') return { group, n, big, value: n * state.armorPer + (big ? 2 : 0) };
         return { group, n, big, value: Math.floor(n * state.gemPer) + (big ? 3 : 0) };
     }
 
+    const newOut = info => ({ info, removed: [], hits: [], attackers: [], damage: 0, blocked: 0, boss: null, bossDead: false, skill: null, levelUp: false, loot: 0, blasts: [], moves: [] });
+    function gainGems(state, n) { state.gems += n; state.score += n * 2; }
+
+    /* 한 칸을 때리거나 줍는다. 사라졌으면 true */
+    function strike(state, r, c, power, out) {
+        const t = state.board[r][c];
+        if (!t) return false;
+        if (t.type === 'foe') {
+            const dmg = damageTo(t, power);
+            t.hp -= dmg;
+            t.fresh = false;
+            out.hits.push({ r, c, dmg, dead: t.hp <= 0 });
+            if (t.hp > 0) return false;
+            if (t.boss) { state.bossKills++; state.score += 150; out.boss = 'dead'; out.bossDead = true; }
+            else {
+                state.kills++; state.score += 10;
+                const loot = FOES[t.foe].loot || 0;
+                out.loot += loot;
+                gainGems(state, loot);
+            }
+        }
+        out.removed.push({ r, c, tile: t });
+        state.board[r][c] = null;
+        return true;
+    }
+    /* 연결 밖에서 휩쓸린 조각(폭죽·빗자루)의 효과 */
+    function collect(state, from, out) {
+        const count = type => out.removed.slice(from).filter(x => x.tile.type === type).length;
+        state.hp = Math.min(state.maxHp, state.hp + count('potion') * state.healPer);
+        state.armor = Math.min(state.armorMax, state.armor + count('shield') * state.armorPer);
+        gainGems(state, Math.floor(count('gem') * state.gemPer));
+    }
+    function levelUp(state, out) {
+        if (state.gems < state.gemNeed) return;
+        state.gems -= state.gemNeed;
+        state.gemNeed += RULES.gemStep;
+        state.level++;
+        state.offer = offer(state);
+        out.levelUp = true;
+    }
+
     /* 연결을 실행한다. 반환: 화면 연출에 쓸 사건 묶음, 불가능하면 null */
     function play(state, chain) {
         if (state.over || state.offer || !validChain(state, chain)) return null;
         const info = preview(state, chain);
-        const out = { info, removed: [], hits: [], attackers: [], damage: 0, blocked: 0, boss: null, skill: null, levelUp: false };
+        const out = newOut(info);
+        const area = blast(state, chain);
+        out.blasts = chain.concat(area).filter(([r, c]) => state.board[r][c].type === 'bomb');
         state.turn++;
-        for (const [r, c] of chain) {
-            const t = state.board[r][c];
-            if (t.type === 'foe') {
-                const dmg = damageTo(t, info.value);
-                t.hp -= dmg;
-                t.fresh = false;
-                out.hits.push({ r, c, dmg, dead: t.hp <= 0 });
-                if (t.hp > 0) continue;
-                if (t.boss) { state.bossKills++; state.score += 150; out.boss = 'dead'; }
-                else { state.kills++; state.score += 10; }
-            }
-            out.removed.push({ r, c, tile: t });
-            state.board[r][c] = null;
-        }
+        for (const [r, c] of chain) strike(state, r, c, info.value, out);
+        const linked = out.removed.length;
+        for (const [r, c] of area) strike(state, r, c, info.value, out);
+        collect(state, linked, out);
         if (info.group === 'potion') state.hp = Math.min(state.maxHp, state.hp + info.value);
         if (info.group === 'shield') state.armor = Math.min(state.armorMax, state.armor + info.value);
-        if (info.group === 'gem') { state.gems += info.value; state.score += info.value * 2; }
+        if (info.group === 'gem') gainGems(state, info.value);
         state.score += 1;
+        state.charge = Math.min(state.chargeNeed, state.charge + out.removed.length);
+        // 긴 연결은 끝낸 자리(비어 있지 않으면 그 앞 칸)에 별폭죽을 남긴다
+        if (chain.length >= RULES.bombChain) {
+            const spot = [...chain].reverse().find(([r, c]) => !state.board[r][c]);
+            if (spot) { state.board[spot[0]][spot[1]] = { id: state.nextId++, type: 'bomb' }; out.bomb = spot; }
+        }
 
         // 깨어 있는 괴물의 반격 (방패가 먼저 막는다. 유령은 방패를 지나간다)
         for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) {
@@ -131,14 +192,36 @@
             out.skill = bossSkill(state);
             if (spawnBoss(state)) out.boss = 'spawn';
             ensureMove(state);
-            if (state.gems >= state.gemNeed) {
-                state.gems -= state.gemNeed;
-                state.gemNeed += RULES.gemStep;
-                state.level++;
-                state.offer = offer(state);
-                out.levelUp = true;
+            levelUp(state, out);
+        }
+        return out;
+    }
+
+    const canCast = state => !state.over && !state.offer && state.charge >= state.chargeNeed;
+    /* 마녀의 고유 기술. 턴이 지나지 않고 괴물도 반격하지 않는다. */
+    function cast(state) {
+        if (!canCast(state)) return null;
+        state.charge = 0;
+        const out = newOut({ group: 'cast', n: 0, value: 0 });
+        if (state.witch === 'ruru') {
+            for (let c = 0; c < N; c++) strike(state, N - 1, c, state.baseAtk + 3, out);
+            collect(state, 0, out);
+        } else if (state.witch === 'soda') {
+            for (const t of state.board.flat()) if (t.type === 'foe') t.fresh = true;
+            state.armor = Math.min(state.armorMax, state.armor + 4);
+        } else {
+            const cells = [];
+            for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (!['foe', 'star', 'bomb'].includes(state.board[r][c].type)) cells.push([r, c]);
+            out.changed = [];
+            for (let i = 0; i < 4 && cells.length; i++) {
+                const [r, c] = cells.splice(Math.floor(state.rng() * cells.length), 1)[0];
+                state.board[r][c] = { id: state.nextId++, type: i ? 'star' : 'bomb' };
+                out.changed.push([r, c]);
             }
         }
+        out.moves = refill(state);
+        ensureMove(state);
+        levelUp(state, out);
         return out;
     }
 
@@ -185,13 +268,14 @@
         const b = BOSSES[at.tile.boss.index];
         at.tile.boss.age++;
         if (!b.every || at.tile.boss.age % b.every) return null;
-        const want = b.id === 'toad' ? 'potion' : 'star';
+        const want = { toad: 'potion', octo: 'star', queen: 'shield' }[b.id];
         const cells = [];
         for (let r = 0; r < N; r++) for (let c = 0; c < N; c++) if (state.board[r][c].type === want) cells.push([r, c]);
-        const count = Math.min(cells.length, b.id === 'toad' ? 1 : 2), changed = [];
+        const summon = { toad: 'slime', queen: 'ghost' }[b.id];
+        const count = Math.min(cells.length, summon ? 1 : 2), changed = [];
         for (let i = 0; i < count; i++) {
             const [r, c] = cells.splice(Math.floor(state.rng() * cells.length), 1)[0];
-            state.board[r][c] = b.id === 'toad' ? makeFoe(state, 'slime') : { id: state.nextId++, type: 'gem' };
+            state.board[r][c] = summon ? makeFoe(state, summon) : { id: state.nextId++, type: 'gem' };
             changed.push([r, c]);
         }
         return changed.length ? { id: b.id, cells: changed } : null;
@@ -249,7 +333,7 @@
         return true;
     }
 
-    const api = { create, canExtend, validChain, preview, play, choose, hasMove, findBoss, spawnBoss, foeCap, groupOf };
+    const api = { create, blast, cast, canCast, canExtend, validChain, preview, play, choose, hasMove, findBoss, spawnBoss, foeCap, groupOf };
     if (typeof module !== 'undefined') module.exports = api;
     else root.WitchRules = api;
 })(this);

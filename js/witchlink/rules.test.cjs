@@ -158,3 +158,81 @@ test('저장은 깨져도 새로 시작하고 최고 기록을 지킨다', () =>
     assert.equal(save.bestScore, 100);
     assert.equal(save.bestTurn, 40);
 });
+
+test('6칸 이상 이으면 별폭죽이 남는다', () => {
+    const s = board(withRows({ 0: 'PPPPPP' }));
+    const out = R.play(s, [0, 1, 2, 3, 4, 5].map(c => [0, c]));
+    assert.deepEqual(out.bomb, [0, 5]);
+    assert.ok(s.board.flat().some(t => t.type === 'bomb'));
+});
+
+test('별폭죽은 둘레를 때리고 챙기며 이어서 터진다', () => {
+    const s = board(withRows({ 2: 'SSSPDG', 3: 'DGPFGD' }));
+    s.board[2][2] = { id: 1, type: 'bomb' };
+    s.board[2][3] = { id: 2, type: 'bomb' };
+    s.hp = 10;
+    const chain = [[2, 0], [2, 1], [2, 2]];
+    const area = R.blast(s, chain);
+    assert.ok(area.some(p => p[0] === 3 && p[1] === 3), '두 번째 폭죽 범위');
+    assert.equal(R.preview(s, chain).kills, 1);
+    const out = R.play(s, chain);
+    assert.equal(s.kills, 1);
+    assert.equal(out.blasts.length, 2);
+    assert.ok(s.hp > 10, '휩쓸린 물약으로 회복');
+});
+
+test('대장을 쫓은 턴에 다음 대장이 나와도 기록된다', () => {
+    const s = board(withRows({ 0: 'SSSPDG' }));
+    s.board[0][2] = { id: 9, type: 'foe', foe: 'toad', hp: 1, maxHp: 14, atk: 3, fresh: false, boss: { index: 0, age: 0 } };
+    s.bossCount = 1;
+    s.turn = s.nextBoss = 40;
+    const out = R.play(s, [[0, 0], [0, 1], [0, 2]]);
+    assert.equal(out.boss, 'spawn');
+    assert.ok(out.bossDead);
+});
+
+test('미믹을 쫓으면 보석을 얻는다', () => {
+    const s = board(withRows({ 0: 'SSSPDG' }));
+    s.board[0][2] = { id: 9, type: 'foe', foe: 'mimic', hp: 1, maxHp: 4, atk: 2, fresh: false };
+    const out = R.play(s, [[0, 0], [0, 1], [0, 2]]);
+    assert.equal(out.loot, 4);
+    assert.equal(s.gems, 4);
+});
+
+test('마녀마다 능력과 기술이 다르다', () => {
+    const a = R.create(seeded(7)), b = R.create(seeded(7), 'soda'), c = R.create(seeded(7), 'bami');
+    assert.deepEqual([a.hp, b.hp, c.hp], [40, 34, 22]);
+    assert.deepEqual([b.armor, b.armorMax, c.baseAtk], [4, 14, 2]);
+    assert.equal(R.cast(a), null, '덜 차면 못 씀');
+    for (const s of [a, b, c]) {
+        s.charge = s.chargeNeed;
+        const turn = s.turn;
+        assert.ok(R.cast(s));
+        assert.equal(s.charge, 0);
+        assert.equal(s.turn, turn);
+        assert.equal(s.board.flat().filter(Boolean).length, 36);
+    }
+    assert.ok(b.board.flat().filter(t => t.type === 'foe').every(t => t.fresh));
+    assert.equal(b.armor, 8);
+    assert.ok(c.board.flat().some(t => t.type === 'bomb'));
+});
+
+test('등불 여왕은 방패를 유령으로 바꾼다', () => {
+    const s = board(plain);
+    s.turn = s.nextBoss = 80;
+    s.bossCount = 3;
+    assert.ok(R.spawnBoss(s));
+    R.findBoss(s).tile.boss.age = 2;
+    s.hp = s.maxHp = 999;
+    const out = R.play(s, [[3, 2], [4, 1], [5, 0]]);
+    assert.equal(out.skill.id, 'queen');
+    const [r, c] = out.skill.cells[0];
+    assert.equal(s.board[r][c].foe, 'ghost');
+});
+
+test('예전 저장은 그대로 읽고 기록으로 마녀가 열린다', () => {
+    const old = Save.parse('{"bestScore":500,"bestTurn":31,"bestChain":7,"bossKills":1}');
+    assert.equal(old.bestScore, 500);
+    assert.equal(old.witch, 'ruru');
+    assert.deepEqual(D.WITCHES.map(w => Save.unlocked(old, w)), [true, true, false]);
+});

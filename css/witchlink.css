@@ -1,5 +1,5 @@
-@font-face { font-family: 'Galmuri9'; src: url('fonts/witchlink/Galmuri9.woff2?v=1.0.0') format('woff2'); font-display: swap; }
-@font-face { font-family: 'Galmuri11'; src: url('fonts/witchlink/Galmuri11-Bold.woff2?v=1.0.0') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Galmuri9'; src: url('fonts/witchlink/Galmuri9.woff2?v=1.1.0') format('woff2'); font-display: swap; }
+@font-face { font-family: 'Galmuri11'; src: url('fonts/witchlink/Galmuri11-Bold.woff2?v=1.1.0') format('woff2'); font-display: swap; }
 
 :root { --stage: 360px; }
 * { box-sizing: border-box; }
@@ -11,14 +11,14 @@ header .minigame-mute { font-family: 'Galmuri9', monospace; }
 #pause { font: 12px 'Galmuri11', monospace; color: #f4efff; background: #33205c; border: 2px solid #7e52c4; min-width: 32px; min-height: 28px; cursor: pointer; }
 main { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-bottom: 6px; }
 
-.frame { border: 6px solid transparent; border-image: url('../img/witchlink/frame.png?v=1.0.0') 6 fill / 6px; image-rendering: pixelated; }
+.frame { border: 6px solid transparent; border-image: url('../img/witchlink/frame.png?v=1.1.0') 6 fill / 6px; image-rendering: pixelated; }
 #hud { width: var(--stage); max-width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 0 4px; white-space: nowrap; font-size: 12px; }
 #hud[hidden], #panel[hidden] { display: none; }
 .hpbox { display: flex; align-items: center; flex: 0 1 130px; }
 .bar { position: relative; flex: 1; height: 16px; background: #431830; border: 2px solid #1d1526; }
 #hpbar { position: absolute; inset: 0 auto 0 0; background: #c8344c; }
 .bar b { position: relative; display: block; text-align: center; line-height: 12px; font-size: 11px; }
-.icon { display: inline-block; width: 16px; height: 16px; margin-right: 3px; vertical-align: -3px; flex: none; background: url('../img/witchlink/icons.png?v=1.0.0') 0 0 / 64px 16px; image-rendering: pixelated; }
+.icon { display: inline-block; width: 16px; height: 16px; margin-right: 3px; vertical-align: -3px; flex: none; background: url('../img/witchlink/icons.png?v=1.1.0') 0 0 / 64px 16px; image-rendering: pixelated; }
 .icon.armor { background-position: -16px 0; }
 .icon.gem { background-position: -32px 0; }
 
@@ -30,7 +30,7 @@ main { display: flex; flex-direction: column; align-items: center; gap: 4px; pad
 #panel > * { flex: none; margin: 0; }
 #panel h1 { font-size: 24px; color: #fff0a0; text-shadow: 2px 2px 0 #1d1526; }
 #panel h2 { font-size: 20px; color: #fff0a0; text-shadow: 2px 2px 0 #1d1526; }
-#panel ol { padding-left: 20px; text-align: left; font: 13px/1.6 'Galmuri11', monospace; }
+#panel ol { padding-left: 20px; text-align: left; font: 12px/1.5 'Galmuri11', monospace; }
 .best { color: #b8cede; font-size: 13px; }
 .hint { color: #b8a8e0; font: 11px/1.4 'Galmuri9', monospace; }
 .total b { color: #fff0a0; font-size: 22px; }
@@ -42,9 +42,26 @@ main { display: flex; flex-direction: column; align-items: center; gap: 4px; pad
 .pix.choice span { font: 12px 'Galmuri9', monospace; }
 #msg { margin: 0; min-height: 21px; width: var(--stage); max-width: 100%; padding: 0 6px; text-align: center; font-size: 13px; color: #c8e6ff; }
 
+#skill { position: relative; width: var(--stage); max-width: 100%; min-height: 40px; padding: 0; background: none; color: #f4efff; font: 13px 'Galmuri11', monospace; cursor: pointer; }
+#skill[hidden] { display: none; }
+#charge { position: absolute; left: 0; top: 0; bottom: 0; background: #54348e; }
+#skill b { position: relative; text-shadow: 1px 1px 0 #1d1526; }
+#skill.ready #charge { background: #d08c20; animation: ready .8s steps(2) infinite; }
+@keyframes ready { 50% { background: #845216; } }
+@media (prefers-reduced-motion: reduce) { #skill.ready #charge { animation: none; } }
+.cards { display: flex; gap: 6px; }
+.pix.card { width: 80px; padding: 2px; display: flex; flex-direction: column; align-items: center; }
+.pix.card[aria-pressed='true'] { background: #f4c542; box-shadow: inset 2px 2px 0 #fff3a6, inset -2px -3px 0 #c48a22; }
+.pix.card:disabled { cursor: default; background: #7a7492; box-shadow: inset 2px 2px 0 #9a94b0, inset -2px -3px 0 #55506a; }
+.trait { font: 11px/1.5 'Galmuri9', monospace; color: #c8e6ff; }
+.trait b { color: #fff0a0; }
+.unlock { color: #9ce07a; }
+
 /* 도트 그림은 정수 배율로만 키운다 */
 .spr { display: inline-block; image-rendering: pixelated; }
-.spr.witch { width: 96px; height: 96px; background: url('../img/witchlink/witch.png?v=1.0.0') -384px 0 / 576px 96px; }
-.spr.witch.hurt { background-position: -288px 0; }
-.spr.tile { width: 28px; height: 28px; background: url('../img/witchlink/tiles.png?v=1.0.0') 0 calc(var(--row) * -28px) / 56px 308px; }
+.spr.witch { width: 96px; height: 96px; background: url('../img/witchlink/witch.png?v=1.1.0') -384px calc(var(--w, 0) * -96px) / 576px 288px; }
+.spr.witch.hurt { background-position: -288px calc(var(--w, 0) * -96px); }
+.spr.witch.small { width: 64px; height: 64px; background-size: 384px 192px; background-position: 0 calc(var(--w) * -64px); }
+.spr.witch.locked { filter: brightness(0); opacity: .6; }
+.spr.tile { width: 28px; height: 28px; background: url('../img/witchlink/tiles.png?v=1.1.0') 0 calc(var(--row) * -28px) / 56px 392px; }
 .spr.tile.mini { vertical-align: middle; }
