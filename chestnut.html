@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>밤송이 수비대</title>
+    <link rel="stylesheet" href="css/chestnut.css?v=1.0.0">
+</head>
+<body>
+    <header>
+        <a href="index.html">← 목록</a>
+        <strong>밤송이 수비대</strong>
+        <button type="button" id="pause" aria-label="일시정지">Ⅱ</button>
+    </header>
+    <main>
+        <div id="hud" class="frame" hidden>
+            <span id="lives" role="img"></span>
+            <span><i class="icon burr" role="img" aria-label="밤송이"></i><b id="balls"></b></span>
+            <span id="turn"></span>
+            <span><b id="score"></b>점</span>
+        </div>
+        <div id="stage">
+            <canvas id="view" width="180" height="260" tabindex="0" aria-label="가을 숲. 끌어서 조준하고 놓으면 밤송이를 던집니다"></canvas>
+            <div id="panel" class="frame" hidden></div>
+        </div>
+        <button type="button" id="recall" class="pix" hidden>밤송이 거두기</button>
+        <p id="msg" aria-live="polite"></p>
+    </main>
+    <script src="js/common/mute.js"></script>
+    <script src="js/chestnut/data.js?v=1.0.0"></script>
+    <script src="js/chestnut/rules.js?v=1.0.0"></script>
+    <script src="js/chestnut/save.js?v=1.0.0"></script>
+    <script src="js/chestnut/audio.js?v=1.0.0"></script>
+    <script src="js/chestnut/main.js?v=1.0.0"></script>
+</body>
+</html>
