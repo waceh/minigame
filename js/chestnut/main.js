@@ -1,7 +1,7 @@
 /* 밤송이 수비대 — 화면, 입력, 도트 그리기 */
 (function () {
     'use strict';
-    const { RULES, FOES, ITEMS } = window.ChestnutData;
+    const { RULES, FOES, ITEMS, PERKS } = window.ChestnutData;
     const Rules = window.ChestnutRules, Save = window.ChestnutSave, Sound = window.ChestnutAudio;
     const W = 180, H = 260, FLOOR = RULES.floor;
     const $ = id => document.getElementById(id);
@@ -9,16 +9,16 @@
     const calm = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     const img = {};
-    const ready = Promise.all(['bg', 'hog', 'foes', 'boss', 'burr', 'items'].map(name => new Promise((ok, fail) => {
+    const ready = Promise.all(['bg', 'hog', 'foes', 'boss', 'burr', 'items', 'perks', 'fx'].map(name => new Promise((ok, fail) => {
         img[name] = new Image();
         img[name].onload = ok;
         img[name].onerror = fail;
-        img[name].src = `img/chestnut/${name}.png?v=1.0.0`;
+        img[name].src = `img/chestnut/${name}.png?v=1.1.0`;
     })));
 
     let save = Save.load(), run = null, angle = Math.PI / 2, aiming = false, keyAim = false, paused = false;
     let clock = 0, last = 0, spent = 0, flying = 0, shake = 0, throwing = 0, hurting = 0;
-    let pops = [], sparks = [], booms = [], zaps = [], heard = {};
+    let pops = [], sparks = [], booms = [], zaps = [], puffs = [], banner = null, heard = {}, offerTimer = 0;
 
     // ── 화면 크기: 정수 배율 ──
     function resize() {
@@ -53,9 +53,11 @@
               <li>${item('nut')} 밤송이 +1</li>
               <li>${item('bomb')} 둘레를 펑! ${item('bolt')} 가로줄 번개</li>
               <li>적이 땅에 닿으면 하트 -1</li>
-              <li>8턴마다 <b>포자 임금</b> 등장</li>
+              <li><b>풍뎅이</b>는 밑이 단단해요. 옆·위를 노려요</li>
+              <li>5턴마다 <b>재주</b>를 하나 골라요</li>
+              <li>8턴마다 <b>대장</b> 등장 (셋)</li>
             </ul>
-            <p class="best">${save.bestTurn ? `최고 ${save.bestScore}점 · ${save.bestTurn}턴${save.bossKills ? ` · 임금 ${save.bossKills}번 격퇴` : ''}` : '아직 기록이 없어요'}</p>
+            <p class="best">${save.bestTurn ? `최고 ${save.bestScore}점 · ${save.bestTurn}턴${save.bossKills ? ` · 대장 ${save.bossKills}번 격퇴` : ''}` : '아직 기록이 없어요'}</p>
             <button type="button" class="pix primary" data-act="start">지키러 가기</button>
             <p class="hint">키보드: ← → 조준 · Space 던지기 · ↓ 거두기</p>`);
     }
@@ -68,11 +70,30 @@
             <button type="button" class="pix" data-act="title">처음 화면</button>`);
     }
 
+    const perkIcon = (id, level) => `<i class="spr perk" style="--col:${PERKS[id].icon}" aria-hidden="true"></i>`;
+    function offerPanel() {
+        $('recall').disabled = true;
+        show(`<h2>재주를 골라요</h2>
+            ${run.offer.map((id, i) => `<button type="button" class="pix card" data-act="perk" data-perk="${id}" disabled>
+                ${perkIcon(id)}<span><b>${i + 1}. ${PERKS[id].name}${run.perks[id] ? ` (${run.perks[id] + 1}단계)` : ''}</b><small>${PERKS[id].desc}</small></span></button>`).join('')}`);
+        // 던지던 손가락이 바로 눌러 버리지 않게 잠깐 잠근다
+        clearTimeout(offerTimer);
+        offerTimer = setTimeout(() => panel.querySelectorAll('.card').forEach(b => { b.disabled = false; }), 450);
+    }
+    function takePerk(id) {
+        if (paused || !run || !Rules.choose(run, id)) return;
+        Sound.play('perk');
+        say(`${PERKS[id].name}! ${PERKS[id].desc}`);
+        hud();
+        if (run.offer) offerPanel();
+        else { hide(); canvas.focus({ preventScroll: true }); }
+    }
+
     // ── 진행 ──
     function hud() {
         if (!run) return;
         const lives = $('lives');
-        lives.innerHTML = Array.from({ length: RULES.lives }, (_, i) => `<i class="icon${i < run.lives ? '' : ' empty'}"></i>`).join('');
+        lives.innerHTML = Array.from({ length: run.maxLives }, (_, i) => `<i class="icon${i < run.lives ? '' : ' empty'}"></i>`).join('');
         lives.setAttribute('aria-label', `하트 ${run.lives}개`);
         $('balls').textContent = `×${run.balls}`;
         $('turn').textContent = `${run.turn}턴`;
@@ -80,9 +101,9 @@
         const recall = $('recall');
         recall.hidden = run.over;
         recall.disabled = !run.flight;
-        recall.textContent = run.flight ? '밤송이 거두기' : '끌어서 조준 · 놓으면 던지기';
+        recall.textContent = run.flight ? '밤송이 거두기' : run.offer ? '재주를 골라요' : '끌어서 조준 · 놓으면 던지기';
     }
-    function clearFx() { pops = []; sparks = []; booms = []; zaps = []; shake = 0; hurting = 0; throwing = 0; }
+    function clearFx() { pops = []; sparks = []; booms = []; zaps = []; puffs = []; banner = null; clearTimeout(offerTimer); shake = 0; hurting = 0; throwing = 0; }
     function start() {
         run = Rules.create();
         angle = Math.PI / 2;
@@ -95,7 +116,7 @@
         say('화면을 끌어 조준하세요');
         canvas.focus({ preventScroll: true });
     }
-    const idle = () => run && !run.over && !run.flight && !paused;
+    const idle = () => run && !run.over && !run.flight && !run.offer && !paused;
 
     function fire() {
         aiming = false;
@@ -121,18 +142,31 @@
         let dirty = false;
         for (const e of events) {
             if (e.type === 'throw') { throwing = 0.12; once('throw'); continue; }
-            if (e.type === 'hit') { once('hit'); continue; }
+            if (e.type === 'hit') { once('hit'); if (!calm && puffs.length < 24) puffs.push({ x: e.x, y: e.y, row: 1, t: 0 }); continue; }
+            if (e.type === 'clank') { once('clank'); if (!calm && puffs.length < 24) puffs.push({ x: e.x, y: e.y, row: 2, t: 0 }); continue; }
             dirty = true;
             if (e.type === 'kill') {
                 once('kill');
                 burst(e.x, e.y, '#ffce3c', e.foe === 'boss' ? 24 : 7);
-                pops.push({ x: e.x, y: e.y, text: e.foe === 'boss' ? '임금 격퇴!' : `+${FOES[e.foe].score}`, color: '#fff3a0', t: 0 });
-                if (e.foe === 'boss') { shake = 0.4; say('포자 임금을 쫓아냈어요! 하트 +1'); }
+                puffs.push({ x: e.x, y: e.y, row: 0, t: 0 });
+                pops.push({ x: e.x, y: e.y, text: e.foe === 'boss' ? '대장 격퇴!' : `+${e.score}`, color: '#fff3a0', t: 0 });
+                if (e.foe === 'boss') {
+                    shake = 0.4;
+                    for (const [dx, dy] of [[-18, -12], [18, -8], [-10, 16], [14, 14]]) puffs.push({ x: e.x + dx, y: e.y + dy, row: 0, t: 0 });
+                    say(`${Rules.bossInfo(e).name} 격퇴! 하트 +1, 재주 하나 더`);
+                }
             } else if (e.type === 'nut') { once('nut'); burst(e.x, e.y, '#c4f47a'); pops.push({ x: e.x, y: e.y, text: '+1', color: '#c4f47a', t: 0 }); }
             else if (e.type === 'bomb') { once('bomb'); booms.push({ x: e.x, y: e.y, t: 0 }); shake = 0.25; }
             else if (e.type === 'bolt') { once('bolt'); zaps.push({ y: e.y, t: 0 }); }
             else if (e.type === 'hurt') { once('hurt'); hurting = 0.6; shake = 0.3; burst(e.x, e.y, '#ff9a7a', 10); say('앗! 적이 마을에 닿았어요'); }
-            else if (e.type === 'boss') { once('boss'); say('포자 임금 등장! 땅에 닿으면 끝이에요'); }
+            else if (e.type === 'guard') { once('clank'); burst(e.x, e.y, '#c4f47a', 10); say('덤불 울타리가 막아 줬어요!'); }
+            else if (e.type === 'boss') {
+                once('boss');
+                const b = Rules.bossInfo(e);
+                banner = { text: `${b.name} 등장!`, t: 0 };
+                say(b.armor ? `${b.name}은 밑이 단단해요. 옆·위를 노려요!` : `${b.name} 등장! 땅에 닿으면 끝이에요`);
+            }
+            else if (e.type === 'offer') offerPanel();
             else if (e.type === 'over') finish();
         }
         if (dirty) hud();
@@ -149,6 +183,7 @@
         if (!run || run.over || on === paused) return;
         paused = on;
         if (on) show('<h2>잠시 멈춤</h2><button type="button" class="pix primary" data-act="resume">이어 하기</button><button type="button" class="pix" data-act="title">그만두기</button>');
+        else if (run.offer) offerPanel();
         else { hide(); canvas.focus({ preventScroll: true }); }
     }
     function quit() {
@@ -190,6 +225,11 @@
     window.addEventListener('keydown', e => {
         if (!run || run.over) return;
         if (e.key === 'Escape' || e.key === 'p' || e.key === 'P') { e.preventDefault(); setPaused(!paused); return; }
+        if (run.offer) {
+            const id = !paused && !e.repeat && run.offer[Number(e.key) - 1];
+            if (id && !panel.querySelector('.card:disabled')) takePerk(id);
+            return;
+        }
         if (paused || (e.target instanceof HTMLButtonElement && (e.key === ' ' || e.key === 'Enter'))) return;
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
             e.preventDefault();
@@ -210,6 +250,7 @@
         if (act === 'start') start();
         else if (act === 'resume') setPaused(false);
         else if (act === 'title') quit();
+        else if (act === 'perk') takePerk(e.target.closest('button').dataset.perk);
     });
     document.addEventListener('visibilitychange', () => { if (document.hidden) setPaused(true); });
     window.addEventListener('resize', resize);
@@ -230,7 +271,7 @@
         const f = e.hit > 0 ? 2 : (frame(2) + e.id) % 2;
         if (e.row + e.h >= RULES.rows && frame(4)) { ctx.fillStyle = 'rgba(232,72,62,.45)'; ctx.fillRect(x + 1, y + 1, e.w * RULES.cw - 2, e.h * RULES.ch - 2); }
         if (e.type === 'boss') {
-            ctx.drawImage(img.boss, f * 56, 0, 56, 52, x + 2, y + 1, 56, 52);
+            ctx.drawImage(img.boss, f * 56, Rules.bossInfo(e).row * 52, 56, 52, x + 2, y + 1, 56, 52);
             ctx.fillStyle = '#1d1526';
             ctx.fillRect(x + 5, y + 49, 50, 5);
             ctx.fillStyle = '#e8483e';
@@ -253,6 +294,11 @@
             }
             ctx.globalAlpha = 1;
             for (const e of run.enemies) drawFoe(e);
+            // 가진 재주
+            Object.keys(run.perks).filter(id => id !== 'more' && id !== 'heart' && (id !== 'guard' || run.guards)).forEach((id, n) => {
+                ctx.drawImage(img.perks, PERKS[id].icon * 16, 0, 16, 16, 2 + n * 18, 242, 16, 16);
+                number(String(id === 'guard' ? run.guards : run.perks[id]), 16 + n * 18, 255, '#fff3a0');
+            });
         }
         for (const z of zaps) {
             ctx.fillStyle = frame(20) ? '#ffffff' : '#ffce3c';
@@ -276,11 +322,17 @@
         const pose = hurting > 0 || run?.over ? 3 : throwing > 0 ? 2 : frame(2);
         if (run) ctx.drawImage(img.hog, pose * 36, 0, 36, 34, Math.max(0, Math.min(W - 36, hx - 18)), 226, 36, 34);
         if (run?.flight) {
-            for (const b of run.flight.shots) ctx.drawImage(img.burr, (Math.floor(clock * 12) % 2) * 9, 0, 9, 9, Math.round(b.x) - 4, Math.round(b.y) - 4, 9, 9);
+            for (const b of run.flight.shots) ctx.drawImage(img.burr, (Math.floor(clock * 12) % 2) * 9, (b.pierce ? 2 : b.fire ? 1 : 0) * 9, 9, 9, Math.round(b.x) - 4, Math.round(b.y) - 4, 9, 9);
         } else if (run && !run.over) {
             ctx.drawImage(img.burr, 0, 0, 9, 9, hx - 4, FLOOR - 7, 9, 9);
         }
         for (const s of sparks) { ctx.fillStyle = s.color; ctx.fillRect(Math.round(s.x), Math.round(s.y), 2, 2); }
+        for (const p of puffs) ctx.drawImage(img.fx, Math.min(3, Math.floor(p.t * 14)) * 24, p.row * 24, 24, 24, Math.round(p.x) - 12, Math.round(p.y) - 12, 24, 24);
+        if (banner) {
+            ctx.fillStyle = 'rgba(29,21,38,.8)';
+            ctx.fillRect(0, 98, W, 24);
+            number(banner.text, W / 2, 111, frame(6) ? '#ffb0a0' : '#fff3a0', 12);
+        }
         for (const p of pops) number(p.text, Math.max(28, Math.min(W - 28, p.x)), p.y - p.t * 18, p.color, 12);
         ctx.restore();
     }
@@ -289,7 +341,9 @@
         clock += dt;
         shake -= dt; throwing -= dt; hurting -= dt;
         for (const s of sparks) { s.t += dt; s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 120 * dt; }
-        for (const group of [pops, booms, zaps]) for (const o of group) o.t += dt;
+        for (const group of [pops, booms, zaps, puffs]) for (const o of group) o.t += dt;
+        puffs = puffs.filter(p => p.t < 4 / 14);
+        if (banner && (banner.t += dt) > 1.6) banner = null;
         sparks = sparks.filter(s => s.t < 0.45);
         pops = pops.filter(p => p.t < 0.8);
         booms = booms.filter(b => b.t < 0.3);

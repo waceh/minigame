@@ -231,8 +231,32 @@ def flash(im):
     return out
 
 
+def beetle(f):
+    im, d = new(28, 26)
+    s = f
+    shell = R('9ab4f0', '4c68c0', '30448c', '1c2858')
+    for x in (3, 21):                      # 다리
+        d.line([(x + 2, 17 + s), (x - s, 22)], INK, width=2)
+        d.line([(x + 2, 21), (x + s, 25)], INK, width=2)
+    blob(d, (4, 7 + s, 23, 23), shell)
+    d.line([(14, 16 + s), (14, 22)], shell[3])
+    blob(d, (7, 7 + s, 20, 17 + s), R('6a6a90', '45456a', '2e2e4c', '1e1e34'))
+    d.polygon([(12, 8 + s), (12, 4 + s), (8, 1 + s), (10, 0 + s), (14, 3 + s), (18, 0 + s), (20, 1 + s), (16, 4 + s), (16, 8 + s)], WOOD[1])
+    d.line([(13, 4 + s), (13, 7 + s)], WOOD[0])
+    for x in (9, 16):
+        d.rectangle((x, 11 + s, x + 2, 13 + s), WHITE)
+        d.rectangle((x + 1, 12 + s, x + 2, 13 + s), INK)
+    # 밑을 감싼 쇠 배받이 (아래에서는 안 통한다는 표시)
+    d.rectangle((6, 21, 21, 24), R('ffffff', 'c9d2de', '8a95aa', '596178')[1])
+    d.line([(7, 21), (20, 21)], WHITE)
+    d.line([(6, 24), (21, 24)], c('596178'))
+    for x in (8, 13, 19):
+        d.point((x, 22), c('596178'))
+    return outline(im)
+
+
 rows = []
-for fn in (mushroom, snail, wasp, stump):
+for fn in (mushroom, snail, wasp, stump, beetle):
     frames = [fn(0), fn(1)]
     rows.append(frames + [flash(frames[0])])
 sheet('foes.png', rows, 28, 26)
@@ -266,22 +290,160 @@ def king(f):
     return outline(im)
 
 
-kings = [king(0), king(1)]
-sheet('boss.png', [kings + [flash(kings[0])]], 56, 52)
+def queen(f):
+    im, d = new(56, 52)
+    s = f
+    wy = 10 if f == 0 else 18
+    blob(d, (1, wy, 19, wy + 15), WING)
+    blob(d, (36, wy, 54, wy + 15), WING)
+    for x in (8, 45):
+        d.line([(x, wy + 4), (x + 3, wy + 10)], WING[2])
+    blob(d, (15, 24 + s, 40, 49), WASP)                 # 배
+    for y in (36, 43):
+        d.rectangle((18, y, 37, y + 2), INK)
+    d.polygon([(25, 48), (30, 48), (28, 51)], WING[3])
+    blob(d, (12, 8 + s, 43, 33 + s), WASP)              # 큰 머리
+    for x, tx in ((18, 12), (37, 43)):
+        d.line([(x, 10 + s), (tx, 2 + s)], INK, width=2)
+        blob(d, (tx - 2, 0 + s, tx + 2, 4 + s), QUILL)
+    d.polygon([(20, 11 + s), (19, 2 + s), (24, 6 + s), (28, 0 + s), (32, 6 + s), (36, 2 + s), (35, 11 + s)], GOLD[1])
+    d.line([(21, 10 + s), (34, 10 + s)], GOLD[2])
+    d.line([(21, 5 + s), (21, 8 + s)], GOLD[0])
+    d.rectangle((27, 5 + s, 29, 8 + s), RED[1])
+    for x in (18, 32):
+        d.rectangle((x, 18 + s, x + 5, 24 + s), INK)
+        d.rectangle((x + 1, 19 + s, x + 2, 20 + s), WHITE)
+        d.point((x + 4, 23 + s), RED[0])
+        d.line([(x, 17 + s), (x - 2 if x < 28 else x + 7, 15 + s)], INK)
+    d.line([(17, 14 + s), (24, 17 + s)], INK, width=2)
+    d.line([(38, 14 + s), (31, 17 + s)], INK, width=2)
+    d.rectangle((14, 25 + s, 17, 26 + s), c('ff8a8a'))
+    d.rectangle((38, 25 + s, 41, 26 + s), c('ff8a8a'))
+    d.polygon([(25, 27 + s), (31, 27 + s), (28, 30 + s)], RED[2])
+    d.polygon([(19, 32 + s), (28, 37 + s), (37, 32 + s), (34, 31 + s), (22, 31 + s)], R('ffffff', 'e8e4f4', 'b8b4cc', '807c98')[1])
+    return outline(im)
+
+
+def elder(f):
+    im, d = new(56, 52)
+    s = f
+    d.polygon([(11, 12 + s), (44, 12 + s), (46, 42), (54, 50), (40, 46), (34, 50), (28, 46), (21, 50), (15, 46), (1, 50), (9, 42)], WOOD[1])
+    d.polygon([(37, 13 + s), (44, 13 + s), (46, 42), (52, 49), (38, 45)], WOOD[2])
+    for x in (15, 22, 34, 40):
+        d.line([(x, 38), (x - 1, 45)], WOOD[3])
+    d.line([(13, 15 + s), (12, 38)], WOOD[0], width=2)
+    for box, ramp in (((3, 4, 20, 17), GREEN), ((36, 4, 53, 17), GREEN), ((14, 0, 42, 13), GREEN)):
+        blob(d, (box[0], box[1] + s, box[2], box[3] + s), ramp)
+    for x, y in ((9, 8), (26, 3), (47, 9)):
+        d.ellipse((x, y + s, x + 2, y + 2 + s), RED[1])
+    for x in (17, 32):
+        d.rectangle((x, 21 + s, x + 6, 26 + s), INK)
+        d.rectangle((x + 2, 23 + s, x + 4, 25 + s), GOLD[1])
+        d.point((x + 2, 23 + s), WHITE)
+    moss = R('dce8c0', 'b0c890', '80a064', '547442')
+    blob(d, (13, 16 + s, 26, 21 + s), moss)
+    blob(d, (29, 16 + s, 42, 21 + s), moss)
+    blob(d, (25, 25 + s, 30, 33 + s), WOOD)
+    blob(d, (13, 30 + s, 28, 39 + s), moss)
+    blob(d, (27, 30 + s, 42, 39 + s), moss)
+    d.polygon([(20, 37 + s), (35, 37 + s), (28, 45)], moss[2])
+    d.rectangle((25, 36 + s, 30, 37 + s), INK)
+    # 단단한 밑동 테
+    d.rectangle((10, 45, 45, 48), c('8a95aa'))
+    d.line([(11, 45), (44, 45)], c('ffffff'))
+    d.line([(10, 48), (45, 48)], c('596178'))
+    for x in range(14, 45, 7):
+        d.point((x, 46), c('596178'))
+    return outline(im)
+
+
+boss_rows = []
+for fn in (king, queen, elder):
+    frames = [fn(0), fn(1)]
+    boss_rows.append(frames + [flash(frames[0])])
+sheet('boss.png', boss_rows, 56, 52)
 
 
 # ───────── 밤송이(공) 9x9 2프레임 ─────────
-def burr(f):
+def burr(f, spike=GREEN, core=QUILL):
     im, d = new(9, 9)
     pts = [(4, 0), (8, 4), (4, 8), (0, 4)] if f == 0 else [(1, 1), (7, 1), (7, 7), (1, 7)]
     for p in pts:
-        d.line([(4, 4), p], GREEN[0])
-    blob(d, (2, 2, 6, 6), QUILL)
+        d.line([(4, 4), p], spike[0])
+    blob(d, (2, 2, 6, 6), core)
     d.point((3, 3), CREAM[0])
     return outline(im)
 
 
-sheet('burr.png', [[burr(0), burr(1)]], 9, 9)
+# 행: 보통, 불, 관통
+sheet('burr.png', [[burr(0, s, k), burr(1, s, k)] for s, k in ((GREEN, QUILL), (GOLD[1:] + GOLD[:1], RED), (WING, R('ffffff', '8cbcf6', '4c7fd6', '30509c')))], 9, 9)
+
+
+# ───────── 재주 아이콘 16x16 (perks.png 칸 순서는 data.js 의 icon) ─────────
+def perk(kind):
+    im, d = new(16, 16)
+    steel = R('ffffff', 'c9d2de', '8a95aa', '596178')
+    if kind == 'fire':
+        d.polygon([(8, 1), (11, 5), (13, 4), (14, 9), (12, 14), (4, 14), (2, 9), (4, 5), (6, 7)], RED[1])
+        d.polygon([(8, 6), (11, 10), (10, 14), (6, 14), (5, 10)], GOLD[1])
+        d.rectangle((7, 11, 8, 13), GOLD[0])
+    elif kind == 'pierce':
+        d.polygon([(13, 1), (14, 2), (9, 11), (5, 7)], steel[1])
+        d.line([(12, 3), (7, 8)], steel[0])
+        d.line([(4, 7), (9, 12)], GOLD[1], width=2)
+        d.line([(5, 11), (2, 14)], WOOD[1], width=2)
+    elif kind == 'bank':
+        d.rectangle((1, 1, 3, 14), WOOD[1])
+        d.line([(1, 1), (1, 14)], WOOD[0])
+        d.line([(12, 14), (5, 8), (12, 3)], GOLD[1], width=2)
+        d.polygon([(14, 1), (9, 2), (13, 7)], GOLD[0])
+    elif kind == 'more':
+        blob(d, (2, 5, 13, 14), WOOD)
+        d.rectangle((5, 3, 10, 5), WOOD[2])
+        d.line([(4, 5), (11, 5)], RED[1])
+        d.line([(8, 8), (8, 12)], GREEN[0], width=2)
+        d.line([(6, 10), (10, 10)], GREEN[0], width=2)
+    elif kind == 'heart':
+        d.polygon([(2, 8), (14, 8), (12, 13), (10, 14), (6, 14), (4, 13)], CREAM[1])
+        d.line([(3, 8), (13, 8)], SHELL[1], width=2)
+        d.line([(6, 2), (5, 4), (6, 6)], WHITE)
+        d.line([(10, 2), (9, 4), (10, 6)], WHITE)
+    elif kind == 'guard':
+        for x in (1, 5, 9):
+            blob(d, (x, 5, x + 5, 12), GREEN)
+        for x in (3, 11):
+            d.rectangle((x, 7, x + 1, 14), WOOD[1])
+        d.line([(1, 10), (14, 10)], WOOD[0])
+    else:
+        d.polygon([(7, 1), (8, 1), (14, 7), (13, 12), (10, 14), (5, 14), (2, 12), (1, 7)], SHELL[2])
+        blob(d, (3, 4, 12, 13), SHELL)
+        d.rectangle((4, 12, 11, 13), CREAM[1])
+        d.line([(11, 2), (13, 4)], WHITE)
+        d.line([(13, 2), (11, 4)], WHITE)
+    return outline(im)
+
+
+sheet('perks.png', [[perk(k) for k in ('fire', 'pierce', 'bank', 'more', 'heart', 'guard', 'lucky')]], 16, 16)
+
+
+# ───────── 타격 연출 24x24 4프레임: 펑(쓰러짐), 타닥(맞음), 챙(튕김) ─────────
+def fx(kind, f):
+    im, d = new(24, 24)
+    if kind == 'poof':
+        for i in range(6):
+            a = i * math.pi / 3 + .3
+            x, y, r = 12 + math.cos(a) * (2 + f * 2.4), 12 + math.sin(a) * (2 + f * 2.4), 4 - f
+            d.ellipse((x - r, y - r, x + r, y + r), WHITE if f < 2 else c('d4ecfa'))
+        return outline(im) if f < 3 else im
+    ramp = GOLD if kind == 'hit' else R('ffffff', 'd4ecfa', '9abce0', '647cb4')
+    for i in range(4 if kind == 'hit' else 3):
+        a = i * math.pi / 2 + math.pi / 4 if kind == 'hit' else math.pi * (.2 + .3 * i)
+        r0, r1 = 2 + f * 2, 5 + f * 2
+        d.line([(12 + math.cos(a) * r0, 12 + math.sin(a) * r0), (12 + math.cos(a) * r1, 12 + math.sin(a) * r1)], ramp[min(f, 2)], width=2 if f < 2 else 1)
+    return im
+
+
+sheet('fx.png', [[fx(k, f) for f in range(4)] for k in ('poof', 'hit', 'clank')], 24, 24)
 
 
 # ───────── 아이템 20x20 2프레임: 밤톨(+1), 폭죽, 번개꽃 ─────────

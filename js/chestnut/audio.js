@@ -26,6 +26,8 @@
         nut: () => [784, 1175].forEach((f, i) => tone(f, 0.1, 'sine', i * 0.06, 0, 0.09)),
         bomb: () => tone(130, 0.35, 'sawtooth', 0, 40, 0.09),
         bolt: () => tone(1400, 0.1, 'sawtooth', 0, 300, 0.03),
+        clank: () => tone(900, 0.06, 'triangle', 0, 1500, 0.05),
+        perk: () => [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.12, 'square', i * 0.07, 0, 0.035)),
         hurt: () => tone(220, 0.3, 'sawtooth', 0, 70, 0.08),
         boss: () => [196, 185, 175].forEach((f, i) => tone(f, 0.3, 'sawtooth', i * 0.22)),
         over: () => [392, 330, 262, 196].forEach((f, i) => tone(f, 0.3, 'triangle', i * 0.18, 0, 0.09))

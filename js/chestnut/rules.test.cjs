@@ -7,6 +7,7 @@ const Save = require('./save.js');
 
 const seeded = seed => () => (seed = (seed * 16807) % 2147483647) / 2147483647;
 const empty = () => { const s = Rules.create(seeded(1)); s.enemies = []; s.items = []; return s; };
+const settle = s => { while (s.offer) assert.ok(Rules.choose(s, s.offer[0])); };
 function play(s, angle) {
     const events = [];
     assert.ok(Rules.shoot(s, angle));
@@ -96,6 +97,7 @@ test('긴 자동 플레이: 겹침 없이 진행하다 끝난다', () => {
     for (let seed = 1; seed <= 15; seed++) {
         const s = Rules.create(seeded(seed)), aim = seeded(seed + 99);
         while (!s.over && s.turn < 200) {
+            settle(s);
             play(s, RULES.minRise + aim() * (Math.PI - 2 * RULES.minRise));
             const cells = new Set();
             for (const e of s.enemies) for (let r = 0; r < e.h; r++) for (let c = 0; c < e.w; c++) {
@@ -107,6 +109,66 @@ test('긴 자동 플레이: 겹침 없이 진행하다 끝난다', () => {
         }
         assert.ok(s.over, '무작위 조준은 언젠가 끝난다');
     }
+});
+test('재주: 4턴·9턴에 세 개 중 하나, 고르기 전에는 못 던진다', () => {
+    const s = empty();
+    s.turn = RULES.perkFirst - 1;
+    Rules.shoot(s, 1);
+    Rules.recall(s);
+    assert.strictEqual(s.offer.length, 3);
+    assert.strictEqual(Rules.shoot(s, 1), false);
+    assert.strictEqual(Rules.choose(s, 'nope'), false);
+    settle(s);
+    assert.strictEqual(s.picks, 0);
+    assert.ok(Rules.shoot(s, 1));
+});
+test('재주 효과: 밤송이·하트·울타리', () => {
+    const s = empty();
+    const take = id => { s.offer = [id]; s.picks = 1; assert.ok(Rules.choose(s, id)); };
+    take('more');
+    assert.strictEqual(s.balls, RULES.startBalls + 3);
+    take('heart');
+    assert.deepStrictEqual([s.lives, s.maxLives], [4, 4]);
+    take('guard');
+    Rules.addFoe(s, 'mushroom', 0, RULES.rows - 1, 999);
+    Rules.shoot(s, 1);
+    const events = Rules.recall(s);
+    assert.ok(events.some(e => e.type === 'guard'));
+    assert.deepStrictEqual([s.lives, s.guards], [4, 0]);
+});
+test('불밤송이는 2배, 관통은 뚫고 지나간다', () => {
+    const s = empty();
+    s.x = 75;
+    const e = Rules.addFoe(s, 'mushroom', 2, 2, 100);
+    s.perks.fire = 1;
+    play(s, Math.PI / 2);
+    assert.strictEqual(e.hp, 100 - 3 * 2 - 1);
+    const p = empty();
+    p.x = 75;
+    p.perks.pierce = 1;
+    p.balls = 1;
+    const low = Rules.addFoe(p, 'mushroom', 2, 4, 10), high = Rules.addFoe(p, 'mushroom', 2, 1, 10);
+    play(p, Math.PI / 2);
+    assert.ok(high.hp < 10 && low.hp === 9, '첫 적은 한 번 때리고 지나가 뒤의 적까지 닿는다');
+});
+test('풍뎅이는 아래에서 맞으면 튕겨 낸다', () => {
+    const s = empty();
+    s.x = 75;
+    const e = Rules.addFoe(s, 'beetle', 2, 2, 50);
+    const events = play(s, Math.PI / 2);
+    assert.strictEqual(e.hp, 50);
+    assert.ok(events.some(v => v.type === 'clank'));
+});
+test('대장은 세 종류가 차례로 나온다', () => {
+    assert.deepStrictEqual([8, 16, 24, 32].map(t => Rules.bossFor(t).kind), ['spore', 'queen', 'elder', 'spore']);
+    const s = empty();
+    const q = Rules.addFoe(s, 'boss', 2, 1, 999, 'queen');
+    Rules.shoot(s, 1);
+    Rules.recall(s);
+    assert.notStrictEqual(q.col, 2, '여왕벌은 옆으로 움직인다');
+});
+test('예전 저장 그대로 읽는다', () => {
+    assert.deepStrictEqual(Save.parse('{"bestScore":285,"bestTurn":14,"bossKills":1}'), { bestScore: 285, bestTurn: 14, bossKills: 1 });
 });
 test('저장: 깨진 값은 버리고 최고 기록만 올린다', () => {
     assert.strictEqual(Save.parse('{oops').bestTurn, 0);
